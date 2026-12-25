@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Application, Assets, Graphics, Sprite } from "pixi.js";
+import { bootAudio } from "../utils/bootAudio";
 
 function range(prefix, start, end) {
   const list = [];
@@ -195,6 +196,8 @@ export function CharacterOverlay({
         st.tickerFn = null;
       }
 
+      bootAudio.unlock();
+
       const scale = scaleRef.current;
       const stepPx = STEP_PER_FRAME_PX * scale;
       const walkSpeed = WALK_FPS * stepPx;
@@ -229,6 +232,14 @@ export function CharacterOverlay({
       const tTotalEnd = tAccelEnd + walkRightDuration;
 
       let elapsed = 0;
+      let lastWalkLeftStep = -1;
+      let decelPlantFired = false;
+      let decelSettleFired = false;
+      let accelStepFired = false;
+      let lastWalkRightStep = -1;
+
+      const calcPan = (x) =>
+        Math.max(-0.65, Math.min(0.65, (x / Math.max(1, stageW)) * 2 - 1));
 
       const syncShadow = (strideWidth = 1) => {
         if (!shadow) return;
@@ -254,9 +265,20 @@ export function CharacterOverlay({
           const p = elapsed / walkLeftDuration;
           sprite.x = startX - (startX - decelStartX) * p;
           const traveled = startX - sprite.x;
-          const idx = Math.floor(traveled / stepPx) % SEQ.walkLeftLoop.length;
+          const frameFloat = traveled / stepPx;
+          const idx = Math.floor(frameFloat) % SEQ.walkLeftLoop.length;
           applyFrame(SEQ.walkLeftLoop[idx]);
           syncShadow(0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)));
+
+          const stepIdx = Math.floor(frameFloat / 4);
+          if (stepIdx !== lastWalkLeftStep) {
+            lastWalkLeftStep = stepIdx;
+            bootAudio.playStep({
+              foot: stepIdx % 2 === 0 ? "left" : "right",
+              intensity: 1,
+              pan: calcPan(sprite.x),
+            });
+          }
           return;
         }
 
@@ -271,6 +293,23 @@ export function CharacterOverlay({
           );
           applyFrame(SEQ.decelLeft[idx]);
           syncShadow(1.05 - 0.18 * easeOut);
+
+          if (!decelPlantFired) {
+            decelPlantFired = true;
+            bootAudio.playStep({
+              foot: "left",
+              intensity: 0.82,
+              pan: calcPan(sprite.x),
+            });
+          }
+          if (!decelSettleFired && idx >= 3) {
+            decelSettleFired = true;
+            bootAudio.playStep({
+              foot: "right",
+              intensity: 0.38,
+              pan: calcPan(sprite.x),
+            });
+          }
           return;
         }
 
@@ -331,6 +370,15 @@ export function CharacterOverlay({
           );
           applyFrame(SEQ.accelRight[idx]);
           syncShadow(0.86 + 0.18 * easeIn);
+
+          if (!accelStepFired && idx >= 3) {
+            accelStepFired = true;
+            bootAudio.playStep({
+              foot: "right",
+              intensity: 0.88,
+              pan: calcPan(sprite.x),
+            });
+          }
           return;
         }
 
@@ -338,9 +386,20 @@ export function CharacterOverlay({
           const p = (elapsed - tAccelEnd) / walkRightDuration;
           sprite.x = accelEndX + (exitX - accelEndX) * p;
           const traveled = sprite.x - accelEndX;
-          const idx = Math.floor(traveled / stepPx) % SEQ.walkRightLoop.length;
+          const frameFloat = traveled / stepPx;
+          const idx = Math.floor(frameFloat) % SEQ.walkRightLoop.length;
           applyFrame(SEQ.walkRightLoop[idx]);
           syncShadow(0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)));
+
+          const stepIdx = Math.floor(frameFloat / 4);
+          if (stepIdx !== lastWalkRightStep) {
+            lastWalkRightStep = stepIdx;
+            bootAudio.playStep({
+              foot: stepIdx % 2 === 0 ? "left" : "right",
+              intensity: 1,
+              pan: calcPan(sprite.x),
+            });
+          }
           return;
         }
 
