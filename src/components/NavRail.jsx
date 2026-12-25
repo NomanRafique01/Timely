@@ -1,4 +1,5 @@
 import {
+  LayoutDashboard,
   Inbox,
   CalendarClock,
   CalendarDays,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react";
 
 const NAV_ITEMS = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "all", label: "All Reminders", icon: Inbox },
   { id: "today", label: "Today", icon: CalendarClock },
   { id: "upcoming", label: "Upcoming", icon: CalendarDays },
@@ -60,9 +62,11 @@ export function NavRail({
             >
               <Icon size={17} strokeWidth={1.75} className="nav-rail__icon" />
               <span className="nav-rail__label">{label}</span>
-              <span className="nav-rail__count tabular-nums">
-                {counts[id] ?? 0}
-              </span>
+              {counts[id] !== undefined && (
+                <span className="nav-rail__count tabular-nums">
+                  {counts[id]}
+                </span>
+              )}
             </button>
           );
         })}
