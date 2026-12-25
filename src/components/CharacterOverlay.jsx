@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Application, Assets, Sprite } from "pixi.js";
+import { Application, Assets, Graphics, Sprite } from "pixi.js";
 
 function range(prefix, start, end) {
   const list = [];
@@ -64,6 +64,7 @@ export function CharacterOverlay({
   const stateRef = useRef({
     app: null,
     sprite: null,
+    shadow: null,
     textures: null,
     tickerFn: null,
     destroyed: false,
@@ -122,6 +123,12 @@ export function CharacterOverlay({
         return;
       }
 
+      const shadow = new Graphics();
+      shadow.ellipse(0, 0, 56, 10);
+      shadow.fill({ color: 0x000000, alpha: 0.22 });
+      shadow.visible = false;
+      app.stage.addChild(shadow);
+
       const sprite = new Sprite(loaded[SEQ.walkLeftLoop[0]]);
       sprite.anchor.set(0.5, 1);
       sprite.visible = false;
@@ -129,6 +136,7 @@ export function CharacterOverlay({
 
       st.app = app;
       st.sprite = sprite;
+      st.shadow = shadow;
       st.textures = loaded;
     }
 
@@ -145,6 +153,7 @@ export function CharacterOverlay({
       }
       st.app = null;
       st.sprite = null;
+      st.shadow = null;
       st.textures = null;
     };
   }, []);
@@ -180,7 +189,7 @@ export function CharacterOverlay({
         return;
       }
 
-      const { app, sprite } = st;
+      const { app, sprite, shadow } = st;
       if (st.tickerFn) {
         app.ticker.remove(st.tickerFn);
         st.tickerFn = null;
@@ -221,10 +230,19 @@ export function CharacterOverlay({
 
       let elapsed = 0;
 
+      const syncShadow = (strideWidth = 1) => {
+        if (!shadow) return;
+        shadow.visible = true;
+        shadow.x = sprite.x;
+        shadow.y = sprite.y - 3 * scale;
+        shadow.scale.set(scale * strideWidth, scale);
+      };
+
       sprite.visible = true;
       sprite.x = startX;
       sprite.y = app.screen.height - FLOOR_OFFSET_PX;
       applyFrame(SEQ.walkLeftLoop[0]);
+      syncShadow(1.05);
 
       const onTick = (ticker) => {
         if (cancelled) return;
@@ -238,6 +256,7 @@ export function CharacterOverlay({
           const traveled = startX - sprite.x;
           const idx = Math.floor(traveled / stepPx) % SEQ.walkLeftLoop.length;
           applyFrame(SEQ.walkLeftLoop[idx]);
+          syncShadow(0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)));
           return;
         }
 
@@ -251,10 +270,12 @@ export function CharacterOverlay({
             Math.floor(p * SEQ.decelLeft.length)
           );
           applyFrame(SEQ.decelLeft[idx]);
+          syncShadow(1.05 - 0.18 * easeOut);
           return;
         }
 
         sprite.x = centerX;
+        syncShadow(0.86);
 
         if (elapsed < tTurnCamEnd) {
           const p = (elapsed - tDecelEnd) / turnToCamDur;
@@ -309,6 +330,7 @@ export function CharacterOverlay({
             Math.floor(p * SEQ.accelRight.length)
           );
           applyFrame(SEQ.accelRight[idx]);
+          syncShadow(0.86 + 0.18 * easeIn);
           return;
         }
 
@@ -318,10 +340,12 @@ export function CharacterOverlay({
           const traveled = sprite.x - accelEndX;
           const idx = Math.floor(traveled / stepPx) % SEQ.walkRightLoop.length;
           applyFrame(SEQ.walkRightLoop[idx]);
+          syncShadow(0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)));
           return;
         }
 
         sprite.visible = false;
+        if (shadow) shadow.visible = false;
         app.ticker.remove(onTick);
         st.tickerFn = null;
         onCompleteRef.current?.();
