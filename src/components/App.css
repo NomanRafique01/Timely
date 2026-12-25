@@ -83,6 +83,189 @@
   background: transparent;
 }
 
+.character-overlay__canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.agent-bubble {
+  position: absolute;
+  width: 296px;
+  padding: 10px 13px 12px;
+  background: rgba(15, 19, 26, 0.92);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  color: #f1f5f9;
+  transform-origin: left bottom;
+  animation: agentBubbleIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.agent-bubble::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  bottom: 18px;
+  width: 12px;
+  height: 12px;
+  background: rgba(15, 19, 26, 0.92);
+  border-left: 1px solid rgba(148, 163, 184, 0.28);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+  transform: rotate(45deg);
+}
+
+.agent-bubble.is-closing {
+  animation: agentBubbleOut 200ms ease-in forwards;
+}
+
+.agent-bubble__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.agent-bubble__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #64748b;
+  flex-shrink: 0;
+}
+
+.agent-bubble__dot.is-live {
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+  animation: commsDotPulse 900ms ease-in-out infinite;
+}
+
+.agent-bubble__label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+  flex: 1;
+}
+
+.agent-bubble__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+}
+
+.agent-bubble__bars i {
+  display: block;
+  width: 2px;
+  height: 3px;
+  border-radius: 1px;
+  background: #475569;
+  transition: height 120ms ease;
+}
+
+.agent-bubble__bars.is-active i {
+  background: #38bdf8;
+  animation: commsBarBounce 420ms ease-in-out infinite alternate;
+}
+
+.agent-bubble__bars.is-active i:nth-child(2) {
+  animation-delay: 110ms;
+}
+
+.agent-bubble__bars.is-active i:nth-child(3) {
+  animation-delay: 220ms;
+}
+
+.agent-bubble__bars.is-active i:nth-child(4) {
+  animation-delay: 70ms;
+}
+
+.agent-bubble__text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  font-weight: 500;
+  color: #f8fafc;
+  word-wrap: break-word;
+}
+
+.agent-bubble__word {
+  display: inline;
+  animation: agentWordIn 120ms ease-out forwards;
+}
+
+.agent-bubble__cursor {
+  display: inline-block;
+  width: 6px;
+  height: 13px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  background: #38bdf8;
+  border-radius: 1px;
+  animation: commsCursorBlink 650ms steps(2, start) infinite;
+}
+
+@keyframes agentBubbleIn {
+  from {
+    opacity: 0;
+    transform: translate(-6px, 6px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes agentBubbleOut {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-4px, 4px) scale(0.96);
+  }
+}
+
+@keyframes agentWordIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes commsDotPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes commsBarBounce {
+  from {
+    height: 3px;
+  }
+  to {
+    height: 10px;
+  }
+}
+
+@keyframes commsCursorBlink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
 .app-shell {
   display: flex;
   flex: 1;
