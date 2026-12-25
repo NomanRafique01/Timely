@@ -248,6 +248,20 @@ function MainApp() {
     setSelectedId(id);
   };
 
+  const handleQuickPreset = (preset) => {
+    const dueMs = Date.now() + (preset.offsetMinutes ?? 60) * 60 * 1000;
+    const dueAt = new Date(dueMs).toISOString().slice(0, 16);
+    const id = createReminder(preset.title);
+    updateReminder(id, {
+      tag: preset.tag || "General",
+      priority: preset.priority || "normal",
+      repeat: preset.repeat || "none",
+      notes: preset.notes || "",
+      dueAt,
+    });
+    setSelectedId(id);
+  };
+
   const handleDelete = (id) => {
     const idx = filteredReminders.findIndex((r) => r.id === id);
     const nextItem =
@@ -342,6 +356,7 @@ function MainApp() {
             counts={counts}
             agentMessage={agentMessage}
             onCreate={handleCreate}
+            onQuickPreset={handleQuickPreset}
             onSelectView={setActiveView}
             onOpenReminder={(id) => {
               setSelectedId(id);

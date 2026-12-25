@@ -1,13 +1,60 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight,
   CalendarClock,
   Check,
+  Clock,
   Play,
   Plus,
   Radio,
 } from "lucide-react";
 import { AgentSilo } from "./AgentSilo";
+
+const QUICK_PROTOCOLS = [
+  {
+    id: "prayer",
+    title: "Prayer Reminder",
+    cadence: "Daily",
+    offsetLabel: "+30m",
+    offsetMinutes: 30,
+    tag: "Faith",
+    priority: "high",
+    repeat: "daily",
+    notes: "Scheduled daily prayer reminder.",
+  },
+  {
+    id: "focus",
+    title: "Focus Sprint",
+    cadence: "Deep Work",
+    offsetLabel: "+25m",
+    offsetMinutes: 25,
+    tag: "Work",
+    priority: "high",
+    repeat: "none",
+    notes: "25-minute distraction-free work block.",
+  },
+  {
+    id: "hydrate",
+    title: "Hydration Check",
+    cadence: "Health",
+    offsetLabel: "+45m",
+    offsetMinutes: 45,
+    tag: "Health",
+    priority: "normal",
+    repeat: "daily",
+    notes: "Drink water and reset posture.",
+  },
+  {
+    id: "debrief",
+    title: "Daily Debrief",
+    cadence: "Review",
+    offsetLabel: "+3h",
+    offsetMinutes: 180,
+    tag: "Admin",
+    priority: "normal",
+    repeat: "daily",
+    notes: "Review completed tasks and tomorrow's priorities.",
+  },
+];
 
 function getTimePhase(date) {
   const mins = date.getHours() * 60 + date.getMinutes();
@@ -44,12 +91,14 @@ export function DashboardHero({
   counts,
   agentMessage,
   onCreate,
+  onQuickPreset,
   onSelectView,
   onOpenReminder,
   onToggleDone,
   onTriggerAgent,
 }) {
   const [now, setNow] = useState(() => new Date());
+  const [armedId, setArmedId] = useState(null);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 10000);
@@ -82,9 +131,47 @@ export function DashboardHero({
 
   const { greeting, phase } = getTimePhase(now);
 
+  const tickerItems = useMemo(() => {
+    const items = [
+      `WELCOME TO TIMELY COMMAND — ${greeting.toUpperCase()}`,
+      `PHASE: ${phase} · ${dateStamp} ${timeStamp}`,
+      `STATUS: ${summary.dueToday} DUE TODAY · ${summary.overdue} OVERDUE · ${summary.high} HIGH PRIO`,
+    ];
+
+    if (upNext.length > 0) {
+      upNext.forEach((item, idx) => {
+        const dueLabel = formatDueShort(item.dueAt).toUpperCase();
+        const prefix =
+          idx === 0
+            ? `NEXT #1 [${summary.nextLabel.toUpperCase()}]`
+            : `UPCOMING #${idx + 1}`;
+        items.push(`${prefix}: "${item.title.toUpperCase()}" (${dueLabel})`);
+      });
+    } else {
+      items.push("UPCOMING: NO ACTIVE TARGETS");
+    }
+
+    if (agentMessage?.trim()) {
+      items.push(`AGENT BRIEFING: ${agentMessage.trim().toUpperCase()}`);
+    }
+    items.push("UNIT-01 ON STANDBY · PRESS [N] TO SCHEDULE");
+    return items;
+  }, [
+    greeting,
+    phase,
+    dateStamp,
+    timeStamp,
+    upNext,
+    summary.nextLabel,
+    summary.dueToday,
+    summary.overdue,
+    summary.high,
+    agentMessage,
+  ]);
+
   const statusLine =
     summary.overdue > 0
-      ? `${summary.overdue} overdue and ${summary.dueToday} due today — review priority items below.`
+      ? `${summary.overdue} overdue and ${summary.dueToday} due today. Review priority items below.`
       : summary.dueToday > 0
       ? `${summary.dueToday} ${
           summary.dueToday === 1 ? "reminder" : "reminders"
@@ -93,18 +180,14 @@ export function DashboardHero({
 
   return (
     <div className="dashboard-layout" aria-label="Dashboard">
-      {/* Full-Width Top Hero Banner (Starts at very top) */}
+      {/* Full-Width Top Hero Header */}
       <section className="hero-banner" aria-label="Command briefing">
-        <div className="hero-banner__grid" aria-hidden="true" />
-
-        {/* Thin Tactical / Military Schematic Wires on Right Side */}
         <svg
           className="hero-banner__schematic"
           viewBox="0 0 420 180"
           preserveAspectRatio="xMaxYMid slice"
           aria-hidden="true"
         >
-          {/* Thin angled conduit traces */}
           <path
             d="M 100 0 L 146 46 L 285 46 L 325 86 L 420 86"
             className="hero-sch__line"
@@ -125,44 +208,15 @@ export function DashboardHero({
             d="M 320 180 L 352 148 L 420 148"
             className="hero-sch__line hero-sch__line--dashed"
           />
-
-          {/* Junction nodes */}
           <circle cx="146" cy="46" r="2.2" className="hero-sch__node" />
           <circle cx="285" cy="46" r="2.2" className="hero-sch__node" />
           <circle cx="325" cy="86" r="2.5" className="hero-sch__node" />
           <circle cx="235" cy="135" r="2.2" className="hero-sch__node" />
           <circle cx="352" cy="148" r="2" className="hero-sch__node" />
-
-          {/* Tactical reticle & inner ring */}
-          <circle cx="364" cy="44" r="18" className="hero-sch__ring" />
-          <circle cx="364" cy="44" r="7" className="hero-sch__line hero-sch__line--faint" />
-          <line x1="364" y1="20" x2="364" y2="29" className="hero-sch__line" />
-          <line x1="364" y1="59" x2="364" y2="68" className="hero-sch__line" />
-          <line x1="340" y1="44" x2="349" y2="44" className="hero-sch__line" />
-          <line x1="379" y1="44" x2="388" y2="44" className="hero-sch__line" />
-
-          {/* Right edge rangefinder ticks */}
-          <line x1="410" y1="20" x2="420" y2="20" className="hero-sch__line" />
-          <line x1="414" y1="32" x2="420" y2="32" className="hero-sch__line hero-sch__line--faint" />
-          <line x1="414" y1="44" x2="420" y2="44" className="hero-sch__line hero-sch__line--faint" />
-          <line x1="410" y1="56" x2="420" y2="56" className="hero-sch__line" />
-          <line x1="414" y1="100" x2="420" y2="100" className="hero-sch__line hero-sch__line--faint" />
-          <line x1="410" y1="114" x2="420" y2="114" className="hero-sch__line" />
         </svg>
 
         <div className="hero-banner__inner">
           <div className="hero-banner__copy">
-            <div className="hero-banner__eyebrow">
-              <span className="hero-banner__dot" aria-hidden="true" />
-              <span>TIMELY WORKSTATION</span>
-              <span className="hero-banner__sep" aria-hidden="true">
-                /
-              </span>
-              <span className="tabular-nums">
-                {dateStamp} · {timeStamp}
-              </span>
-            </div>
-
             <h1 className="hero-banner__title">
               {greeting}. Stay ahead of every deadline.
             </h1>
@@ -178,8 +232,7 @@ export function DashboardHero({
                 className="btn-secondary hero-banner__btn"
                 onClick={() => onSelectView("all")}
               >
-                <span>All Reminders ({counts.all})</span>
-                <ArrowRight size={13} strokeWidth={2} />
+                <span>View All ({counts.all})</span>
               </button>
               <button
                 type="button"
@@ -192,65 +245,121 @@ export function DashboardHero({
             </div>
           </div>
 
-          <div className="hero-banner__tag" aria-hidden="true">
-            <span>{phase}</span>
-            <span className="hero-banner__tag-sep">·</span>
-            <span>NOMINAL</span>
+          <div className="hero-banner__chrono" aria-label="Current time and next deadline">
+            <div className="hero-banner__clock tabular-nums">{timeStamp}</div>
+            <div className="hero-banner__date">
+              <span>{dateStamp}</span>
+              <span className="hero-banner__chrono-sep" aria-hidden="true">
+                /
+              </span>
+              <span>{phase}</span>
+            </div>
+            <div className="hero-banner__telemetry tabular-nums">
+              <span>Next: {summary.nextLabel}</span>
+              {summary.overdue > 0 && (
+                <span className="hero-banner__overdue">
+                  {summary.overdue} overdue
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Flush 4-Cell Telemetry Strip */}
-        <div className="hero-metrics" aria-label="Key metrics">
-          <button
-            type="button"
-            className="hero-metric"
-            onClick={() => onSelectView("today")}
-          >
-            <span className="hero-metric__label">Due today</span>
-            <span className="hero-metric__value tabular-nums">
-              {summary.dueToday}
-            </span>
-          </button>
-          <button
-            type="button"
-            className="hero-metric"
-            onClick={() => onSelectView("all")}
-          >
-            <span className="hero-metric__label">Overdue</span>
-            <span
-              className={`hero-metric__value tabular-nums ${
-                summary.overdue > 0 ? "is-alert" : ""
-              }`}
-            >
-              {summary.overdue}
-            </span>
-          </button>
-          <button
-            type="button"
-            className="hero-metric"
-            onClick={() => onSelectView("all")}
-          >
-            <span className="hero-metric__label">High priority</span>
-            <span className="hero-metric__value tabular-nums">
-              {summary.high}
-            </span>
-          </button>
-          <div className="hero-metric hero-metric--static">
-            <span className="hero-metric__label">Next reminder</span>
-            <span className="hero-metric__value tabular-nums">
-              {summary.nextLabel}
-            </span>
+        {/* Tokyo-Style Tactical LED Ticker Screen (Left -> Right) */}
+        <div className="hero-ticker" aria-label="Live tactical telemetry feed">
+          <div className="hero-ticker__matrix" aria-hidden="true" />
+
+          <div className="hero-ticker__cap hero-ticker__cap--left">
+            <span className="hero-ticker__led" aria-hidden="true" />
+            <span>CH-01 // LIVE</span>
+          </div>
+
+          <div className="hero-ticker__viewport">
+            <div className="hero-ticker__track">
+              {[0, 1].map((dup) => (
+                <div
+                  key={dup}
+                  className="hero-ticker__group"
+                  aria-hidden={dup === 1 ? "true" : undefined}
+                >
+                  {tickerItems.map((text, idx) => (
+                    <span key={`${dup}-${idx}`} className="hero-ticker__item">
+                      <span className="hero-ticker__sep" aria-hidden="true">
+                        ///
+                      </span>
+                      <span>{text}</span>
+                    </span>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="hero-ticker__cap hero-ticker__cap--right" aria-hidden="true">
+            <span>SYNC · 60HZ</span>
           </div>
         </div>
       </section>
 
-      {/* Lower Split: Silo Bay on Bottom-Left + Wrapped Queue & Briefing on Right */}
+      {/* Lower Split: Silo Bay on Bottom-Left + Quick Protocols, Queue & Briefing on Right */}
       <div className="dashboard-lower">
         <div className="dashboard-silo-bay">
           <AgentSilo />
         </div>
 
         <div className="dashboard-right">
+          {/* Quick Schedule Cards */}
+          <section className="hero-protocols" aria-label="Quick protocols">
+            <div className="hero-protocols__header">
+              <div className="hero-queue__title-wrap">
+                <Clock size={14} strokeWidth={2} />
+                <h2 className="hero-queue__title">Quick Protocols</h2>
+              </div>
+              <span className="hero-protocols__hint">One-click schedule</span>
+            </div>
+
+            <div className="hero-protocols__grid">
+              {QUICK_PROTOCOLS.map((preset) => {
+                const isArmed = armedId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`protocol-card ${isArmed ? "is-armed" : ""}`}
+                    aria-pressed={isArmed}
+                    onClick={() => {
+                      onQuickPreset?.(preset);
+                      setArmedId(preset.id);
+                      setTimeout(() => {
+                        setArmedId((cur) => (cur === preset.id ? null : cur));
+                      }, 1600);
+                    }}
+                  >
+                    <div className="protocol-card__row">
+                      <span className="protocol-card__title">{preset.title}</span>
+                      <span className="protocol-card__offset tabular-nums">
+                        {isArmed ? (
+                          <Check size={13} strokeWidth={2.5} aria-hidden="true" />
+                        ) : (
+                          preset.offsetLabel
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="protocol-card__meta">
+                      <span className="protocol-card__cadence">
+                        {isArmed ? "Scheduled" : preset.cadence}
+                      </span>
+                      <span className="protocol-card__tag">
+                        {isArmed ? `In ${preset.offsetLabel.slice(1)}` : preset.tag}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           <section className="hero-queue" aria-label="Up next">
             <div className="hero-queue__header">
               <div className="hero-queue__title-wrap">
