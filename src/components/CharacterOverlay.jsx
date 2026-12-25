@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Application, Assets, Graphics, Sprite } from "pixi.js";
 import { bootAudio } from "../utils/bootAudio";
+import { commsAudio } from "../utils/commsAudio";
 
 function range(prefix, start, end) {
   const list = [];
@@ -57,11 +58,22 @@ export function CharacterOverlay({
   isPlaying,
   runId,
   characterScale,
+  message = "",
   onComplete,
 }) {
   const hostRef = useRef(null);
   const scaleRef = useRef(characterScale);
+  const messageRef = useRef(message);
   const onCompleteRef = useRef(onComplete);
+  const [bubble, setBubble] = useState({
+    visible: false,
+    closing: false,
+    left: 0,
+    bottom: 0,
+    words: [],
+    visibleCount: 0,
+    isSpeaking: false,
+  });
   const stateRef = useRef({
     app: null,
     sprite: null,
@@ -72,6 +84,7 @@ export function CharacterOverlay({
   });
 
   scaleRef.current = characterScale;
+  messageRef.current = message;
   onCompleteRef.current = onComplete;
 
   useEffect(() => {
@@ -171,6 +184,7 @@ export function CharacterOverlay({
 
     let cancelled = false;
     let retryTimer = null;
+    let speakTimer = null;
 
     function applyFrame(url) {
       const { sprite, textures } = stateRef.current;
@@ -197,6 +211,8 @@ export function CharacterOverlay({
       }
 
       bootAudio.unlock();
+      commsAudio.unlock();
+      commsAudio.stopSpeaking();
 
       const scale = scaleRef.current;
       const stepPx = STEP_PER_FRAME_PX * scale;
@@ -218,25 +234,67 @@ export function CharacterOverlay({
       const actionFrameDur = 1 / ACTION_FPS;
       const turnToCamDur = SEQ.turnToCamera.length * actionFrameDur;
       const touchHeadsetDur = SEQ.touchHeadset.length * actionFrameDur;
-      const listenDur = SEQ.listenHold.reduce((sum, item) => sum + item.duration, 0);
       const turnRightDur = SEQ.turnRight.length * actionFrameDur;
 
-      // Cumulative timeline timestamps
+      // Fallback word-by-word schedule (used if voice engine omits boundary events)
+      const cleanMessage = (messageRef.current || "").trim();
+      const words = cleanMessage ? cleanMessage.split(/\s+/) : [];
+      const fallbackTimes = [];
+      let cursorT = 0.25;
+      for (let i = 0; i < words.length; i++) {
+        fallbackTimes.push(cursorT);
+        const w = words[i];
+        const baseDur = Math.min(0.42, Math.max(0.24, 0.18 + w.length * 0.025));
+        let pause = 0;
+        if (/[,;:]$/.test(w)) pause = 0.18;
+        else if (/[.!?]$/.test(w)) pause = 0.3;
+        cursorT += baseDur + pause;
+      }
+
+      const maxSpeechGuard = words.length > 0 ? Math.max(4, cursorT + 3.5) : 1.8;
+      const postSpeechHold = words.length > 0 ? 1.55 : 0;
+      const postTurnStance = 0.32;
+
+      // Fixed timeline timestamps up to headset touch
       const tWalkLeftEnd = walkLeftDuration;
       const tDecelEnd = tWalkLeftEnd + DECEL_DURATION;
       const tTurnCamEnd = tDecelEnd + turnToCamDur;
       const tTouchEnd = tTurnCamEnd + touchHeadsetDur;
-      const tListenEnd = tTouchEnd + listenDur;
-      const tTurnRightEnd = tListenEnd + turnRightDur;
-      const tAccelEnd = tTurnRightEnd + ACCEL_DURATION;
-      const tTotalEnd = tAccelEnd + walkRightDuration;
 
       let elapsed = 0;
       let lastWalkLeftStep = -1;
       let decelPlantFired = false;
       let decelSettleFired = false;
+      let commsOpened = false;
+      let speechStarted = false;
+      let speechDone = false;
+      let speechDoneAt = null;
+      let hasBoundaryEvents = false;
+      let commsClosed = false;
+      let revealedWords = 0;
       let accelStepFired = false;
       let lastWalkRightStep = -1;
+
+      setBubble({
+        visible: false,
+        closing: false,
+        left: 0,
+        bottom: 0,
+        words,
+        visibleCount: 0,
+        isSpeaking: false,
+      });
+
+      // Bubble position anchored to the right side of the agent's head/headset
+      const bubbleWidth = 300;
+      const bubbleLeft = Math.max(
+        16,
+        Math.min(stageW - bubbleWidth - 16, centerX + 56 * scale)
+      );
+      const bubbleBottom = Math.min(
+        app.screen.height - 140,
+        FLOOR_OFFSET_PX + BASE_HEIGHT_PX * scale * 0.62
+      );
 
       const calcPan = (x) =>
         Math.max(-0.65, Math.min(0.65, (x / Math.max(1, stageW)) * 2 - 1));
@@ -336,17 +394,115 @@ export function CharacterOverlay({
           return;
         }
 
-        if (elapsed < tListenEnd) {
-          let rem = elapsed - tTouchEnd;
-          for (const item of SEQ.listenHold) {
-            if (rem < item.duration) {
-              applyFrame(item.url);
-              return;
-            }
-            rem -= item.duration;
+        if (!speechDone || elapsed < speechDoneAt + postSpeechHold) {
+          const localT = elapsed - tTouchEnd;
+
+          if (!commsOpened && words.length > 0) {
+            commsOpened = true;
+            commsAudio.playCommsOpen();
+            setBubble({
+              visible: true,
+              closing: false,
+              left: bubbleLeft,
+              bottom: bubbleBottom,
+              words,
+              visibleCount: 0,
+              isSpeaking: true,
+            });
           }
-          applyFrame(SEQ.listenHold[SEQ.listenHold.length - 1].url);
+
+          if (!speechStarted) {
+            speechStarted = true;
+            if (words.length > 0) {
+              speakTimer = window.setTimeout(() => {
+                if (cancelled) return;
+                const started = commsAudio.speakAgentMessage(cleanMessage, {
+                  onWordCount: (count) => {
+                    if (cancelled) return;
+                    if (count > 1) hasBoundaryEvents = true;
+                    if (count > revealedWords) {
+                      revealedWords = count;
+                      setBubble((prev) => ({
+                        ...prev,
+                        visibleCount: count,
+                        isSpeaking: true,
+                      }));
+                    }
+                  },
+                  onEnd: () => {
+                    if (cancelled || speechDone) return;
+                    speechDone = true;
+                    speechDoneAt = elapsed;
+                    revealedWords = words.length;
+                    setBubble((prev) => ({
+                      ...prev,
+                      visibleCount: words.length,
+                      isSpeaking: false,
+                    }));
+                  },
+                });
+                if (!started) {
+                  // No SpeechSynthesis available; let fallback timing drive it
+                  hasBoundaryEvents = false;
+                }
+              }, 95);
+            }
+          }
+
+          // Fallback word reveal if SpeechSynthesis doesn't emit boundary events
+          if (words.length > 0 && !hasBoundaryEvents && !speechDone) {
+            let nextCount = revealedWords;
+            while (nextCount < words.length && localT >= fallbackTimes[nextCount]) {
+              nextCount++;
+            }
+            if (nextCount !== revealedWords) {
+              revealedWords = nextCount;
+              setBubble((prev) => ({
+                ...prev,
+                visibleCount: nextCount,
+                isSpeaking: true,
+              }));
+            }
+          }
+
+          // Safety guard so animation always completes even if TTS stalls
+          if (!speechDone && localT >= maxSpeechGuard) {
+            speechDone = true;
+            speechDoneAt = elapsed;
+            revealedWords = words.length;
+            setBubble((prev) => ({
+              ...prev,
+              visibleCount: words.length,
+              isSpeaking: false,
+            }));
+          }
+
+          if (speechDone && speechDoneAt + postSpeechHold - elapsed < 0.25) {
+            applyFrame("/agent-frames/s2_10.png");
+          } else {
+            const pose = Math.floor(localT / 0.45) % 2 === 0
+              ? "/agent-frames/s2_11.png"
+              : "/agent-frames/s2_12.png";
+            applyFrame(pose);
+          }
           return;
+        }
+
+        const tListenEnd = speechDoneAt + postSpeechHold;
+        const tTurnRightEnd = tListenEnd + turnRightDur;
+        const tStanceEnd = tTurnRightEnd + postTurnStance;
+        const tAccelEnd = tStanceEnd + ACCEL_DURATION;
+        const tTotalEnd = tAccelEnd + walkRightDuration;
+
+        if (!commsClosed && words.length > 0) {
+          commsClosed = true;
+          commsAudio.playCommsClose();
+          setBubble((prev) => ({ ...prev, isSpeaking: false, closing: true }));
+          window.setTimeout(() => {
+            if (!cancelled) {
+              setBubble((prev) => (prev.closing ? { ...prev, visible: false } : prev));
+            }
+          }, 220);
         }
 
         if (elapsed < tTurnRightEnd) {
@@ -359,8 +515,13 @@ export function CharacterOverlay({
           return;
         }
 
+        if (elapsed < tStanceEnd) {
+          applyFrame(SEQ.turnRight[SEQ.turnRight.length - 1]);
+          return;
+        }
+
         if (elapsed < tAccelEnd) {
-          const localT = elapsed - tTurnRightEnd;
+          const localT = elapsed - tStanceEnd;
           const p = Math.min(1, localT / ACCEL_DURATION);
           const easeIn = p * p * (0.4 + 0.6 * p);
           sprite.x = centerX + (accelEndX - centerX) * easeIn;
@@ -419,19 +580,55 @@ export function CharacterOverlay({
     return () => {
       cancelled = true;
       if (retryTimer) window.clearTimeout(retryTimer);
+      if (speakTimer) window.clearTimeout(speakTimer);
+      commsAudio.stopSpeaking();
       const st = stateRef.current;
       if (st.app && st.tickerFn) {
         st.app.ticker.remove(st.tickerFn);
         st.tickerFn = null;
       }
+      setBubble((prev) => (prev.visible ? { ...prev, visible: false } : prev));
     };
   }, [isPlaying, runId]);
 
   return (
-    <div
-      ref={hostRef}
-      className="character-overlay"
-      aria-hidden="true"
-    />
+    <div className="character-overlay" aria-hidden="true">
+      <div ref={hostRef} className="character-overlay__canvas" />
+      {bubble.visible && (
+        <div
+          className={`agent-bubble ${bubble.closing ? "is-closing" : ""}`}
+          style={{
+            left: `${bubble.left}px`,
+            bottom: `${bubble.bottom}px`,
+          }}
+        >
+          <div className="agent-bubble__header">
+            <span
+              className={`agent-bubble__dot ${bubble.isSpeaking ? "is-live" : ""}`}
+            />
+            <span className="agent-bubble__label">
+              {bubble.isSpeaking ? "AGENT COMMS" : "TRANSMISSION END"}
+            </span>
+            <span
+              className={`agent-bubble__bars ${bubble.isSpeaking ? "is-active" : ""}`}
+            >
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          </div>
+          <p className="agent-bubble__text">
+            {bubble.words.slice(0, bubble.visibleCount).map((word, idx) => (
+              <span key={idx} className="agent-bubble__word">
+                {word}
+                {idx < bubble.visibleCount - 1 ? " " : ""}
+              </span>
+            ))}
+            {bubble.isSpeaking && <span className="agent-bubble__cursor" />}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
