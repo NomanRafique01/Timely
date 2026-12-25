@@ -6,6 +6,8 @@ import { NavRail } from "./components/NavRail";
 import { ReminderList } from "./components/ReminderList";
 import { ReminderInspector } from "./components/ReminderInspector";
 import { CharacterOverlay } from "./components/CharacterOverlay";
+import { bootAudio } from "./utils/bootAudio";
+import { commsAudio } from "./utils/commsAudio";
 import "./components/App.css";
 
 const VIEW_TITLES = {
@@ -49,6 +51,16 @@ export default function App() {
   const [agentPlaying, setAgentPlaying] = useState(false);
   const [agentRunId, setAgentRunId] = useState(0);
   const [characterScale, setCharacterScale] = useState(1);
+  const [agentMessage, setAgentMessage] = useState(() => {
+    try {
+      return (
+        localStorage.getItem("timely.agentMessage") ||
+        "Target confirmed. Briefing is on schedule — stand by for updates."
+      );
+    } catch {
+      return "Target confirmed. Briefing is on schedule — stand by for updates.";
+    }
+  });
   const [appInfo, setAppInfo] = useState({
     name: "Timely",
     version: "0.1.0",
@@ -224,8 +236,20 @@ export default function App() {
   }, [filteredReminders, selectedId]);
 
   const handleTriggerAgent = () => {
+    bootAudio.unlock();
+    commsAudio.unlock();
     setAgentPlaying(true);
     setAgentRunId((n) => n + 1);
+  };
+
+  const handleAgentMessageChange = (e) => {
+    const val = e.target.value;
+    setAgentMessage(val);
+    try {
+      localStorage.setItem("timely.agentMessage", val);
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   const currentTitle = activeTag ? `# ${activeTag}` : VIEW_TITLES[activeView];
@@ -262,6 +286,15 @@ export default function App() {
           </span>
         </div>
         <div className="summary-cell summary-cell--agent">
+          <input
+            type="text"
+            className="agent-message-input"
+            value={agentMessage}
+            onChange={handleAgentMessageChange}
+            placeholder="Agent message..."
+            aria-label="Agent message"
+            title="Message spoken by the agent"
+          />
           <label htmlFor="agent-size" className="summary-cell__label">
             Size
           </label>
@@ -328,6 +361,7 @@ export default function App() {
         isPlaying={agentPlaying}
         runId={agentRunId}
         characterScale={characterScale}
+        message={agentMessage}
         onComplete={() => setAgentPlaying(false)}
       />
     </div>
