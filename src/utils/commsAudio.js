@@ -1,10 +1,10 @@
 /**
  * Procedural Secret Service / tactical comms & real-time agent voice engine.
  * Combines:
- *   1. Encrypted earpiece squelch-open chirp (when touching headset)
+ *   1. Encrypted earpiece squelch-open click + subtle digital handshake pip
  *   2. Real-time Web Speech API (speechSynthesis) tuned for a deep, composed
  *      Secret Service agent vocal with word-boundary sync callbacks
- *   3. Subtle VHF/UHF radio carrier bed while speaking
+ *   3. Subtle, professional VHF radio carrier bed & micro-static texture while speaking
  *   4. Tactile roger / squelch-close chirp (when finishing transmission)
  */
 
@@ -32,6 +32,8 @@ class CommsAudioEngine {
     this.noiseBuffer = null;
     this.carrierNode = null;
     this.carrierGain = null;
+    this.crackleTimer = null;
+    this.speakDelayTimer = null;
     this.activeUtterance = null;
     this.cachedVoice = null;
 
@@ -51,14 +53,22 @@ class CommsAudioEngine {
       this.ctx = new AudioCtx();
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.72;
+      this.masterGain.gain.value = 0.74;
       this.masterGain.connect(this.ctx.destination);
 
-      const length = Math.floor(this.ctx.sampleRate * 0.5);
+      const length = Math.floor(this.ctx.sampleRate * 0.6);
       const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
       const data = buffer.getChannelData(0);
+      // Warm pink-weighted noise for realistic radio floor without harshness
+      let b0 = 0;
+      let b1 = 0;
+      let b2 = 0;
       for (let i = 0; i < length; i++) {
-        data[i] = Math.random() * 2 - 1;
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99765 * b0 + w * 0.099046;
+        b1 = 0.963 * b1 + w * 0.2965164;
+        b2 = 0.57 * b2 + w * 1.0526913;
+        data[i] = (b0 + b1 + b2 + w * 0.1848) * 0.2;
       }
       this.noiseBuffer = buffer;
     }
@@ -122,8 +132,34 @@ class CommsAudioEngine {
     return this.cachedVoice;
   }
 
-  _startCarrierBed() {
-    this._stopCarrierBed();
+  _triggerMicroCrackle() {
+    const ctx = this._ensureContext();
+    if (!ctx || !this.noiseBuffer || !this.carrierNode) return;
+
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(2200 + Math.random() * 1100, now);
+    bp.Q.setValueAtTime(2.6, now);
+
+    const g = ctx.createGain();
+    const dur = 0.012 + Math.random() * 0.014;
+    const amp = 0.014 + Math.random() * 0.014;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(amp, now + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now, Math.random() * 0.35, dur + 0.008);
+  }
+
+  _startRadioBed() {
+    this._stopRadioBed();
     const ctx = this._ensureContext();
     if (!ctx || !this.noiseBuffer) return;
     if (ctx.state === "suspended") ctx.resume().catch(() => {});
@@ -133,25 +169,43 @@ class CommsAudioEngine {
     src.buffer = this.noiseBuffer;
     src.loop = true;
 
-    const bp = ctx.createBiquadFilter();
-    bp.type = "bandpass";
-    bp.frequency.setValueAtTime(1850, now);
-    bp.Q.setValueAtTime(1.2, now);
+    // Warm narrow-band radio channel presence (900Hz - 2500Hz)
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.setValueAtTime(900, now);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(2500, now);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.011, now + 0.06);
+    gain.gain.linearRampToValueAtTime(0.016, now + 0.06);
 
-    src.connect(bp);
-    bp.connect(gain);
+    src.connect(hp);
+    hp.connect(lp);
+    lp.connect(gain);
     gain.connect(this.masterGain);
     src.start(now);
 
     this.carrierNode = src;
     this.carrierGain = gain;
+
+    const scheduleNextCrackle = () => {
+      if (!this.carrierNode) return;
+      this.crackleTimer = window.setTimeout(() => {
+        this._triggerMicroCrackle();
+        scheduleNextCrackle();
+      }, 170 + Math.random() * 260);
+    };
+    scheduleNextCrackle();
   }
 
-  _stopCarrierBed() {
+  _stopRadioBed() {
+    if (this.crackleTimer) {
+      window.clearTimeout(this.crackleTimer);
+      this.crackleTimer = null;
+    }
     if (this.carrierNode && this.ctx) {
       const now = this.ctx.currentTime;
       try {
@@ -166,7 +220,7 @@ class CommsAudioEngine {
   }
 
   /**
-   * Tactical headset mic key-on click + brief encrypted radio squelch-open.
+   * Tactical headset mic key-on click + brief encrypted radio squelch-open + telemetry pip.
    */
   playCommsOpen() {
     const ctx = this._ensureContext();
@@ -213,18 +267,31 @@ class CommsAudioEngine {
     filter.Q.setValueAtTime(1.8, chirpTime);
     const sqGain = ctx.createGain();
     sqGain.gain.setValueAtTime(0.0001, chirpTime);
-    sqGain.gain.linearRampToValueAtTime(0.05, chirpTime + 0.004);
-    sqGain.gain.exponentialRampToValueAtTime(0.0001, chirpTime + 0.042);
+    sqGain.gain.linearRampToValueAtTime(0.055, chirpTime + 0.004);
+    sqGain.gain.exponentialRampToValueAtTime(0.0001, chirpTime + 0.045);
     squelch.connect(filter);
     filter.connect(sqGain);
     sqGain.connect(this.masterGain);
-    squelch.start(chirpTime, 0, 0.05);
+    squelch.start(chirpTime, 0, 0.055);
+
+    // 4. Subtle encrypted digital handshake micro-pip
+    const pipTime = now + 0.082;
+    const pipOsc = ctx.createOscillator();
+    const pipGain = ctx.createGain();
+    pipOsc.type = "sine";
+    pipOsc.frequency.setValueAtTime(1920, pipTime);
+    pipGain.gain.setValueAtTime(0.0001, pipTime);
+    pipGain.gain.linearRampToValueAtTime(0.028, pipTime + 0.002);
+    pipGain.gain.exponentialRampToValueAtTime(0.0001, pipTime + 0.018);
+    pipOsc.connect(pipGain);
+    pipGain.connect(this.masterGain);
+    pipOsc.start(pipTime);
+    pipOsc.stop(pipTime + 0.022);
   }
 
   /**
    * Speaks the text in real time using a deep, composed agent vocal,
-   * firing onWordCount(count) on word boundaries and onEnd() when complete.
-   * Returns false if SpeechSynthesis is unavailable.
+   * with subtle radio carrier & micro-static texture underneath.
    */
   speakAgentMessage(text, { onWordCount, onEnd } = {}) {
     this.stopSpeaking();
@@ -239,7 +306,6 @@ class CommsAudioEngine {
       return false;
     }
 
-    // Map character offsets to 1-based visible word counts
     const wordRanges = [];
     const regex = /\S+/g;
     let match;
@@ -265,12 +331,14 @@ class CommsAudioEngine {
       if (finished) return;
       finished = true;
       this.activeUtterance = null;
-      this._stopCarrierBed();
+      this._stopRadioBed();
       onEnd?.();
     };
 
+    // Start subtle radio channel bed right as speech begins
+    this._startRadioBed();
+
     utterance.onstart = () => {
-      this._startCarrierBed();
       if (wordRanges.length > 0) {
         onWordCount?.(1);
       }
@@ -295,16 +363,38 @@ class CommsAudioEngine {
     utterance.onerror = finish;
 
     this.activeUtterance = utterance;
-    window.speechSynthesis.speak(utterance);
+    const synth = window.speechSynthesis;
+    const wasActive = synth.speaking || synth.pending;
+    if (wasActive) {
+      synth.cancel();
+    }
+
+    const runSpeak = () => {
+      if (finished || this.activeUtterance !== utterance) return;
+      if (synth.paused) synth.resume();
+      synth.speak(utterance);
+    };
+
+    if (wasActive) {
+      this.speakDelayTimer = window.setTimeout(runSpeak, 40);
+    } else {
+      runSpeak();
+    }
     return true;
   }
 
   stopSpeaking() {
-    this._stopCarrierBed();
+    if (this.speakDelayTimer) {
+      window.clearTimeout(this.speakDelayTimer);
+      this.speakDelayTimer = null;
+    }
+    this._stopRadioBed();
     this.activeUtterance = null;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
-        window.speechSynthesis.cancel();
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
       } catch {
         // Ignore
       }
@@ -342,12 +432,12 @@ class CommsAudioEngine {
     filter.Q.setValueAtTime(1.7, now);
     const sqGain = ctx.createGain();
     sqGain.gain.setValueAtTime(0.0001, now);
-    sqGain.gain.linearRampToValueAtTime(0.042, now + 0.004);
-    sqGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+    sqGain.gain.linearRampToValueAtTime(0.048, now + 0.004);
+    sqGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
     squelch.connect(filter);
     filter.connect(sqGain);
     sqGain.connect(this.masterGain);
-    squelch.start(now, 0.05, 0.055);
+    squelch.start(now, 0.05, 0.06);
   }
 }
 

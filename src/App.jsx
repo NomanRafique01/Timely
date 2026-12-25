@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { Play } from "lucide-react";
 import { useReminders } from "./hooks/useReminders";
 import { NavRail } from "./components/NavRail";
@@ -33,7 +34,67 @@ function formatNextCountdown(reminders) {
   return mins > 0 ? `In ${hrs}h ${mins}m` : `In ${hrs}h`;
 }
 
+function AgentOverlayWindow() {
+  const [state, setState] = useState({
+    playing: false,
+    runId: 0,
+    scale: 1.25,
+    message: "",
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.add("is-agent-overlay");
+    let unlisten = null;
+
+    listen("agent-summon", (event) => {
+      const payload = event.payload || {};
+      bootAudio.unlock();
+      commsAudio.unlock();
+      setState({
+        playing: true,
+        runId: payload.runId || Date.now(),
+        scale: payload.scale || 1.25,
+        message: payload.message || "",
+      });
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    return () => {
+      document.documentElement.classList.remove("is-agent-overlay");
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  const handleComplete = () => {
+    setState((prev) => ({ ...prev, playing: false }));
+    invoke("hide_agent_overlay").catch(() => {});
+  };
+
+  return (
+    <CharacterOverlay
+      isPlaying={state.playing}
+      runId={state.runId}
+      characterScale={state.scale}
+      message={state.message}
+      onComplete={handleComplete}
+    />
+  );
+}
+
 export default function App() {
+  const isAgentOverlay =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("overlay") === "agent";
+
+  if (isAgentOverlay) {
+    return <AgentOverlayWindow />;
+  }
+
+  return <MainApp />;
+}
+
+function MainApp() {
   const {
     reminders,
     createReminder,
@@ -238,8 +299,14 @@ export default function App() {
   const handleTriggerAgent = () => {
     bootAudio.unlock();
     commsAudio.unlock();
-    setAgentPlaying(true);
-    setAgentRunId((n) => n + 1);
+    invoke("summon_agent_overlay", {
+      scale: characterScale,
+      message: agentMessage,
+    }).catch(() => {
+      // Fallback to in-app overlay when running in plain browser Vite preview
+      setAgentPlaying(true);
+      setAgentRunId((n) => n + 1);
+    });
   };
 
   const handleAgentMessageChange = (e) => {

@@ -45,7 +45,6 @@ const ALL_URLS = [
 ];
 
 const BASE_HEIGHT_PX = 290;
-const FLOOR_OFFSET_PX = 20;
 const WALK_FPS = 9;
 const ACTION_FPS = 11;
 const STEP_PER_FRAME_PX = 17.5;
@@ -53,6 +52,49 @@ const DECEL_DIST_PX = 58;
 const ACCEL_DIST_PX = 62;
 const DECEL_DURATION = 0.5;
 const ACCEL_DURATION = 0.56;
+
+function computeResponsiveLayout(stageW, stageH, userScale) {
+  const safeW = Math.max(320, stageW || 1280);
+  const safeH = Math.max(320, stageH || 800);
+
+  // Scales naturally with viewport height (290px at ~850px height) and caps cleanly
+  const heightDrivenBase = Math.max(170, Math.min(440, safeH * 0.34));
+  // Keep character + right-side bubble comfortable on narrow windows
+  const widthDrivenMaxH = safeW < 640 ? safeW * 0.72 : safeW * 0.55;
+  const maxAllowedH = Math.max(150, Math.min(safeH - 96, widthDrivenMaxH));
+
+  const finalHeight = Math.min(heightDrivenBase * userScale, maxAllowedH);
+  const effectiveScale = finalHeight / BASE_HEIGHT_PX;
+  const floorOffset = Math.round(Math.max(12, Math.min(28, safeH * 0.024)));
+
+  const centerX = safeW * 0.5;
+  const bubbleWidth = Math.round(Math.max(200, Math.min(308, safeW * 0.34)));
+  const isNarrow = safeW < 620;
+
+  const rawLeft = isNarrow
+    ? centerX + 24 * effectiveScale
+    : centerX + 56 * effectiveScale;
+  const bubbleLeft = Math.round(
+    Math.max(12, Math.min(safeW - bubbleWidth - 12, rawLeft))
+  );
+
+  const rawBottom = isNarrow
+    ? floorOffset + finalHeight * 0.76
+    : floorOffset + finalHeight * 0.62;
+  const bubbleBottom = Math.round(
+    Math.max(floorOffset + 32, Math.min(safeH - 135, rawBottom))
+  );
+
+  return {
+    finalHeight,
+    effectiveScale,
+    floorOffset,
+    centerX,
+    bubbleWidth,
+    bubbleLeft,
+    bubbleBottom,
+  };
+}
 
 export function CharacterOverlay({
   isPlaying,
@@ -173,9 +215,14 @@ export function CharacterOverlay({
   }, []);
 
   useEffect(() => {
-    const { sprite } = stateRef.current;
-    if (sprite && sprite.texture) {
-      sprite.scale.set((BASE_HEIGHT_PX * characterScale) / sprite.texture.height);
+    const { app, sprite } = stateRef.current;
+    if (app && sprite && sprite.texture) {
+      const layout = computeResponsiveLayout(
+        app.screen.width,
+        app.screen.height,
+        characterScale
+      );
+      sprite.scale.set(layout.finalHeight / sprite.texture.height);
     }
   }, [characterScale]);
 
@@ -186,14 +233,14 @@ export function CharacterOverlay({
     let retryTimer = null;
     let speakTimer = null;
 
-    function applyFrame(url) {
+    function applyFrame(url, finalHeight) {
       const { sprite, textures } = stateRef.current;
       if (!sprite || !textures || !textures[url]) return;
       const tex = textures[url];
       if (sprite.texture !== tex) {
         sprite.texture = tex;
       }
-      sprite.scale.set((BASE_HEIGHT_PX * scaleRef.current) / tex.height);
+      sprite.scale.set(finalHeight / tex.height);
     }
 
     function startSequence() {
@@ -214,21 +261,23 @@ export function CharacterOverlay({
       commsAudio.unlock();
       commsAudio.stopSpeaking();
 
-      const scale = scaleRef.current;
+      const stageW = app.screen.width;
+      const stageH = app.screen.height;
+      let layout = computeResponsiveLayout(stageW, stageH, scaleRef.current);
+      const scale = layout.effectiveScale;
       const stepPx = STEP_PER_FRAME_PX * scale;
       const walkSpeed = WALK_FPS * stepPx;
       const cycleDist = SEQ.walkLeftLoop.length * stepPx;
 
-      const stageW = app.screen.width;
-      const centerX = stageW * 0.5;
+      const centerX = layout.centerX;
       const decelStartX = centerX + DECEL_DIST_PX * scale;
-      const minStartX = stageW + 180;
+      const minStartX = stageW + Math.max(140, layout.finalHeight * 0.55);
       const numCycles = Math.max(1, Math.ceil((minStartX - decelStartX) / cycleDist));
       const startX = decelStartX + numCycles * cycleDist;
       const walkLeftDuration = (startX - decelStartX) / walkSpeed;
 
       const accelEndX = centerX + ACCEL_DIST_PX * scale;
-      const exitX = stageW + 200;
+      const exitX = stageW + Math.max(160, layout.finalHeight * 0.6);
       const walkRightDuration = Math.max(0.5, (exitX - accelEndX) / walkSpeed);
 
       const actionFrameDur = 1 / ACTION_FPS;
@@ -280,44 +329,59 @@ export function CharacterOverlay({
         closing: false,
         left: 0,
         bottom: 0,
+        width: layout.bubbleWidth,
         words,
         visibleCount: 0,
         isSpeaking: false,
       });
 
-      // Bubble position anchored to the right side of the agent's head/headset
-      const bubbleWidth = 300;
-      const bubbleLeft = Math.max(
-        16,
-        Math.min(stageW - bubbleWidth - 16, centerX + 56 * scale)
-      );
-      const bubbleBottom = Math.min(
-        app.screen.height - 140,
-        FLOOR_OFFSET_PX + BASE_HEIGHT_PX * scale * 0.62
-      );
-
       const calcPan = (x) =>
         Math.max(-0.65, Math.min(0.65, (x / Math.max(1, stageW)) * 2 - 1));
 
-      const syncShadow = (strideWidth = 1) => {
+      const syncShadow = (strideWidth = 1, activeScale = scale) => {
         if (!shadow) return;
         shadow.visible = true;
         shadow.x = sprite.x;
-        shadow.y = sprite.y - 3 * scale;
-        shadow.scale.set(scale * strideWidth, scale);
+        shadow.y = sprite.y - 3 * activeScale;
+        shadow.scale.set(activeScale * strideWidth, activeScale);
       };
 
       sprite.visible = true;
       sprite.x = startX;
-      sprite.y = app.screen.height - FLOOR_OFFSET_PX;
-      applyFrame(SEQ.walkLeftLoop[0]);
-      syncShadow(1.05);
+      sprite.y = stageH - layout.floorOffset;
+      applyFrame(SEQ.walkLeftLoop[0], layout.finalHeight);
+      syncShadow(1.05, scale);
+
+      let lastScreenW = stageW;
+      let lastScreenH = stageH;
 
       const onTick = (ticker) => {
         if (cancelled) return;
         const dt = Math.min(ticker.deltaMS / 1000, 0.05);
         elapsed += dt;
-        sprite.y = app.screen.height - FLOOR_OFFSET_PX;
+
+        const curW = app.screen.width;
+        const curH = app.screen.height;
+        if (curW !== lastScreenW || curH !== lastScreenH) {
+          lastScreenW = curW;
+          lastScreenH = curH;
+          layout = computeResponsiveLayout(curW, curH, scaleRef.current);
+          setBubble((prev) =>
+            prev.visible
+              ? {
+                  ...prev,
+                  left: layout.bubbleLeft,
+                  bottom: layout.bubbleBottom,
+                  width: layout.bubbleWidth,
+                }
+              : prev
+          );
+        }
+
+        const activeScale = layout.effectiveScale;
+        const activeHeight = layout.finalHeight;
+        const activeCenterX = layout.centerX;
+        sprite.y = curH - layout.floorOffset;
 
         if (elapsed < tWalkLeftEnd) {
           const p = elapsed / walkLeftDuration;
@@ -325,8 +389,8 @@ export function CharacterOverlay({
           const traveled = startX - sprite.x;
           const frameFloat = traveled / stepPx;
           const idx = Math.floor(frameFloat) % SEQ.walkLeftLoop.length;
-          applyFrame(SEQ.walkLeftLoop[idx]);
-          syncShadow(0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)));
+          applyFrame(SEQ.walkLeftLoop[idx], activeHeight);
+          syncShadow(0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)), activeScale);
 
           const stepIdx = Math.floor(frameFloat / 4);
           if (stepIdx !== lastWalkLeftStep) {
@@ -344,13 +408,13 @@ export function CharacterOverlay({
           const localT = elapsed - tWalkLeftEnd;
           const p = Math.min(1, localT / DECEL_DURATION);
           const easeOut = 1 - Math.pow(1 - p, 3);
-          sprite.x = decelStartX - (decelStartX - centerX) * easeOut;
+          sprite.x = decelStartX - (decelStartX - activeCenterX) * easeOut;
           const idx = Math.min(
             SEQ.decelLeft.length - 1,
             Math.floor(p * SEQ.decelLeft.length)
           );
-          applyFrame(SEQ.decelLeft[idx]);
-          syncShadow(1.05 - 0.18 * easeOut);
+          applyFrame(SEQ.decelLeft[idx], activeHeight);
+          syncShadow(1.05 - 0.18 * easeOut, activeScale);
 
           if (!decelPlantFired) {
             decelPlantFired = true;
@@ -371,8 +435,8 @@ export function CharacterOverlay({
           return;
         }
 
-        sprite.x = centerX;
-        syncShadow(0.86);
+        sprite.x = activeCenterX;
+        syncShadow(0.86, activeScale);
 
         if (elapsed < tTurnCamEnd) {
           const p = (elapsed - tDecelEnd) / turnToCamDur;
@@ -380,7 +444,7 @@ export function CharacterOverlay({
             SEQ.turnToCamera.length - 1,
             Math.floor(p * SEQ.turnToCamera.length)
           );
-          applyFrame(SEQ.turnToCamera[idx]);
+          applyFrame(SEQ.turnToCamera[idx], activeHeight);
           return;
         }
 
@@ -390,7 +454,7 @@ export function CharacterOverlay({
             SEQ.touchHeadset.length - 1,
             Math.floor(p * SEQ.touchHeadset.length)
           );
-          applyFrame(SEQ.touchHeadset[idx]);
+          applyFrame(SEQ.touchHeadset[idx], activeHeight);
           return;
         }
 
@@ -403,8 +467,9 @@ export function CharacterOverlay({
             setBubble({
               visible: true,
               closing: false,
-              left: bubbleLeft,
-              bottom: bubbleBottom,
+              left: layout.bubbleLeft,
+              bottom: layout.bubbleBottom,
+              width: layout.bubbleWidth,
               words,
               visibleCount: 0,
               isSpeaking: true,
@@ -478,12 +543,12 @@ export function CharacterOverlay({
           }
 
           if (speechDone && speechDoneAt + postSpeechHold - elapsed < 0.25) {
-            applyFrame("/agent-frames/s2_10.png");
+            applyFrame("/agent-frames/s2_10.png", activeHeight);
           } else {
             const pose = Math.floor(localT / 0.45) % 2 === 0
               ? "/agent-frames/s2_11.png"
               : "/agent-frames/s2_12.png";
-            applyFrame(pose);
+            applyFrame(pose, activeHeight);
           }
           return;
         }
@@ -511,12 +576,12 @@ export function CharacterOverlay({
             SEQ.turnRight.length - 1,
             Math.floor(p * SEQ.turnRight.length)
           );
-          applyFrame(SEQ.turnRight[idx]);
+          applyFrame(SEQ.turnRight[idx], activeHeight);
           return;
         }
 
         if (elapsed < tStanceEnd) {
-          applyFrame(SEQ.turnRight[SEQ.turnRight.length - 1]);
+          applyFrame(SEQ.turnRight[SEQ.turnRight.length - 1], activeHeight);
           return;
         }
 
@@ -524,13 +589,13 @@ export function CharacterOverlay({
           const localT = elapsed - tStanceEnd;
           const p = Math.min(1, localT / ACCEL_DURATION);
           const easeIn = p * p * (0.4 + 0.6 * p);
-          sprite.x = centerX + (accelEndX - centerX) * easeIn;
+          sprite.x = activeCenterX + (accelEndX - activeCenterX) * easeIn;
           const idx = Math.min(
             SEQ.accelRight.length - 1,
             Math.floor(p * SEQ.accelRight.length)
           );
-          applyFrame(SEQ.accelRight[idx]);
-          syncShadow(0.86 + 0.18 * easeIn);
+          applyFrame(SEQ.accelRight[idx], activeHeight);
+          syncShadow(0.86 + 0.18 * easeIn, activeScale);
 
           if (!accelStepFired && idx >= 3) {
             accelStepFired = true;
@@ -549,8 +614,8 @@ export function CharacterOverlay({
           const traveled = sprite.x - accelEndX;
           const frameFloat = traveled / stepPx;
           const idx = Math.floor(frameFloat) % SEQ.walkRightLoop.length;
-          applyFrame(SEQ.walkRightLoop[idx]);
-          syncShadow(0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)));
+          applyFrame(SEQ.walkRightLoop[idx], activeHeight);
+          syncShadow(0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)), activeScale);
 
           const stepIdx = Math.floor(frameFloat / 4);
           if (stepIdx !== lastWalkRightStep) {
@@ -600,6 +665,7 @@ export function CharacterOverlay({
           style={{
             left: `${bubble.left}px`,
             bottom: `${bubble.bottom}px`,
+            width: `${bubble.width}px`,
           }}
         >
           <div className="agent-bubble__header">

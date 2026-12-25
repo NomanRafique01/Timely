@@ -70,7 +70,7 @@
 
 .agent-message-input:focus {
   outline: none;
-  border-color: var(--accent-primary, #3b82f6);
+  border-color: var(--accent-primary);
 }
 
 .agent-size-select {
@@ -105,14 +105,15 @@
 
 .agent-bubble {
   position: absolute;
-  width: 296px;
+  width: min(296px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   padding: 10px 13px 12px;
-  background: rgba(15, 19, 26, 0.92);
+  background: rgba(24, 24, 27, 0.94);
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  border: 1px solid rgba(228, 228, 231, 0.2);
   border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
-  color: #f1f5f9;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  color: #ffffff;
   transform-origin: left bottom;
   animation: agentBubbleIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -124,9 +125,9 @@
   bottom: 18px;
   width: 12px;
   height: 12px;
-  background: rgba(15, 19, 26, 0.92);
-  border-left: 1px solid rgba(148, 163, 184, 0.28);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(24, 24, 27, 0.94);
+  border-left: 1px solid rgba(228, 228, 231, 0.2);
+  border-bottom: 1px solid rgba(228, 228, 231, 0.2);
   transform: rotate(45deg);
 }
 
@@ -140,20 +141,20 @@
   gap: 6px;
   margin-bottom: 6px;
   padding-bottom: 5px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  border-bottom: 1px solid rgba(228, 228, 231, 0.14);
 }
 
 .agent-bubble__dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: #64748b;
+  background: #71717a;
   flex-shrink: 0;
 }
 
 .agent-bubble__dot.is-live {
   background: #22c55e;
-  box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.75);
   animation: commsDotPulse 900ms ease-in-out infinite;
 }
 
@@ -161,7 +162,7 @@
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #94a3b8;
+  color: #a1a1aa;
   flex: 1;
 }
 
@@ -177,12 +178,12 @@
   width: 2px;
   height: 3px;
   border-radius: 1px;
-  background: #475569;
+  background: #52525b;
   transition: height 120ms ease;
 }
 
 .agent-bubble__bars.is-active i {
-  background: #38bdf8;
+  background: #f4f4f5;
   animation: commsBarBounce 420ms ease-in-out infinite alternate;
 }
 
@@ -203,7 +204,7 @@
   font-size: 13px;
   line-height: 1.48;
   font-weight: 500;
-  color: #f8fafc;
+  color: #ffffff;
   word-wrap: break-word;
 }
 
@@ -218,7 +219,7 @@
   height: 13px;
   margin-left: 3px;
   vertical-align: -2px;
-  background: #38bdf8;
+  background: #f4f4f5;
   border-radius: 1px;
   animation: commsCursorBlink 650ms steps(2, start) infinite;
 }
@@ -313,11 +314,11 @@
   padding: 2px var(--space-2xs);
 }
 
-.nav-rail__mark {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  background-color: var(--accent-primary);
+.nav-rail__logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: cover;
   flex-shrink: 0;
 }
 
