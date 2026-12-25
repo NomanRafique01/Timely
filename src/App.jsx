@@ -7,6 +7,7 @@ import { NavRail } from "./components/NavRail";
 import { ReminderList } from "./components/ReminderList";
 import { ReminderInspector } from "./components/ReminderInspector";
 import { CharacterOverlay } from "./components/CharacterOverlay";
+import { DashboardHero } from "./components/DashboardHero";
 import { bootAudio } from "./utils/bootAudio";
 import { commsAudio } from "./utils/commsAudio";
 import "./components/App.css";
@@ -323,105 +324,126 @@ function MainApp() {
 
   return (
     <div className="app-frame">
-      <div className="summary-strip" aria-label="Workspace summary">
-        <div className="summary-cell">
-          <span className="summary-cell__label">Due today</span>
-          <span className="summary-cell__value tabular-nums">
-            {summary.dueToday}
-          </span>
-        </div>
-        <div className="summary-cell">
-          <span className="summary-cell__label">Overdue</span>
-          <span
-            className={`summary-cell__value tabular-nums ${
-              summary.overdue > 0 ? "is-alert" : ""
-            }`}
-          >
-            {summary.overdue}
-          </span>
-        </div>
-        <div className="summary-cell">
-          <span className="summary-cell__label">High priority</span>
-          <span className="summary-cell__value tabular-nums">
-            {summary.high}
-          </span>
-        </div>
-        <div className="summary-cell">
-          <span className="summary-cell__label">Next reminder</span>
-          <span className="summary-cell__value tabular-nums">
-            {summary.nextLabel}
-          </span>
-        </div>
-        <div className="summary-cell summary-cell--agent">
-          <input
-            type="text"
-            className="agent-message-input"
-            value={agentMessage}
-            onChange={handleAgentMessageChange}
-            placeholder="Agent message..."
-            aria-label="Agent message"
-            title="Message spoken by the agent"
+      <NavRail
+        activeView={activeView}
+        onSelectView={setActiveView}
+        counts={counts}
+        tags={tags}
+        activeTag={activeTag}
+        onSelectTag={setActiveTag}
+        onCreate={handleCreate}
+      />
+
+      <div className="main-column">
+        {activeView === "dashboard" && !activeTag ? (
+          <DashboardHero
+            reminders={reminders}
+            summary={summary}
+            counts={counts}
+            agentMessage={agentMessage}
+            onCreate={handleCreate}
+            onSelectView={setActiveView}
+            onOpenReminder={(id) => {
+              setSelectedId(id);
+              setActiveView("all");
+            }}
+            onToggleDone={toggleDone}
+            onTriggerAgent={handleTriggerAgent}
           />
-          <label htmlFor="agent-size" className="summary-cell__label">
-            Size
-          </label>
-          <select
-            id="agent-size"
-            className="agent-size-select tabular-nums"
-            value={characterScale}
-            onChange={(e) => setCharacterScale(Number(e.target.value))}
-            aria-label="Character size"
-          >
-            <option value={0.75}>0.75x</option>
-            <option value={1}>1.0x</option>
-            <option value={1.25}>1.25x</option>
-            <option value={1.5}>1.5x</option>
-            <option value={1.85}>1.85x</option>
-          </select>
-          <button
-            type="button"
-            className="btn-primary agent-trigger-btn"
-            onClick={handleTriggerAgent}
-          >
-            <Play size={13} strokeWidth={2.2} />
-            <span>{agentPlaying ? "Replay Agent" : "Play Agent"}</span>
-          </button>
-        </div>
-      </div>
+        ) : (
+          <>
+            <div className="summary-strip" aria-label="Workspace summary">
+              <div className="summary-cell">
+                <span className="summary-cell__label">Due today</span>
+                <span className="summary-cell__value tabular-nums">
+                  {summary.dueToday}
+                </span>
+              </div>
+              <div className="summary-cell">
+                <span className="summary-cell__label">Overdue</span>
+                <span
+                  className={`summary-cell__value tabular-nums ${
+                    summary.overdue > 0 ? "is-alert" : ""
+                  }`}
+                >
+                  {summary.overdue}
+                </span>
+              </div>
+              <div className="summary-cell">
+                <span className="summary-cell__label">High priority</span>
+                <span className="summary-cell__value tabular-nums">
+                  {summary.high}
+                </span>
+              </div>
+              <div className="summary-cell">
+                <span className="summary-cell__label">Next reminder</span>
+                <span className="summary-cell__value tabular-nums">
+                  {summary.nextLabel}
+                </span>
+              </div>
+              <div className="summary-cell summary-cell--agent">
+                <input
+                  type="text"
+                  className="agent-message-input"
+                  value={agentMessage}
+                  onChange={handleAgentMessageChange}
+                  placeholder="Agent message..."
+                  aria-label="Agent message"
+                  title="Message spoken by the agent"
+                />
+                <label htmlFor="agent-size" className="summary-cell__label">
+                  Size
+                </label>
+                <select
+                  id="agent-size"
+                  className="agent-size-select tabular-nums"
+                  value={characterScale}
+                  onChange={(e) => setCharacterScale(Number(e.target.value))}
+                  aria-label="Character size"
+                >
+                  <option value={0.75}>0.75x</option>
+                  <option value={1}>1.0x</option>
+                  <option value={1.25}>1.25x</option>
+                  <option value={1.5}>1.5x</option>
+                  <option value={1.85}>1.85x</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-primary agent-trigger-btn"
+                  onClick={handleTriggerAgent}
+                >
+                  <Play size={13} strokeWidth={2.2} />
+                  <span>{agentPlaying ? "Replay Agent" : "Play Agent"}</span>
+                </button>
+              </div>
+            </div>
 
-      <div className="app-shell">
-        <NavRail
-          activeView={activeView}
-          onSelectView={setActiveView}
-          counts={counts}
-          tags={tags}
-          activeTag={activeTag}
-          onSelectTag={setActiveTag}
-          onCreate={handleCreate}
-        />
+            <div className="app-shell">
+              <ReminderList
+                reminders={filteredReminders}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+                onToggleDone={toggleDone}
+                onQuickCreate={handleCreate}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                priorityFilter={priorityFilter}
+                onPriorityFilterChange={setPriorityFilter}
+                searchInputRef={searchInputRef}
+                viewTitle={currentTitle}
+              />
 
-        <ReminderList
-          reminders={filteredReminders}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          onToggleDone={toggleDone}
-          onQuickCreate={handleCreate}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          priorityFilter={priorityFilter}
-          onPriorityFilterChange={setPriorityFilter}
-          searchInputRef={searchInputRef}
-          viewTitle={currentTitle}
-        />
-
-        <ReminderInspector
-          reminder={selectedReminder}
-          onUpdate={updateReminder}
-          onToggleDone={toggleDone}
-          onSnooze={snoozeReminder}
-          onDelete={handleDelete}
-          appInfo={appInfo}
-        />
+              <ReminderInspector
+                reminder={selectedReminder}
+                onUpdate={updateReminder}
+                onToggleDone={toggleDone}
+                onSnooze={snoozeReminder}
+                onDelete={handleDelete}
+                appInfo={appInfo}
+              />
+            </div>
+          </>
+        )}
       </div>
 
       <CharacterOverlay
