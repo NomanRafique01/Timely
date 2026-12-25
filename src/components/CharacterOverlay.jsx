@@ -1,0 +1,354 @@
+import { useEffect, useRef } from "react";
+import { Application, Assets, Sprite } from "pixi.js";
+
+function range(prefix, start, end) {
+  const list = [];
+  for (let i = start; i <= end; i++) {
+    list.push(`/agent-frames/${prefix}_${String(i).padStart(2, "0")}.png`);
+  }
+  return list;
+}
+
+const SEQ = {
+  // 8-frame seamless 2-step walk-left cycle
+  walkLeftLoop: range("s1", 1, 8),
+  // Smooth deceleration from walk-left into standing idle facing left
+  decelLeft: [
+    "/agent-frames/s1_09.png",
+    ...range("s1", 12, 15),
+  ],
+  // Turn from left-facing idle toward camera
+  turnToCamera: range("s2", 2, 5),
+  // Raise hand to tactical headset
+  touchHeadset: range("s2", 6, 10),
+  // Subtle listening hold
+  listenHold: [
+    { url: "/agent-frames/s2_11.png", duration: 0.35 },
+    { url: "/agent-frames/s2_12.png", duration: 0.45 },
+    { url: "/agent-frames/s2_11.png", duration: 0.35 },
+    { url: "/agent-frames/s2_10.png", duration: 0.2 },
+  ],
+  // Lower hand and turn to face right
+  turnRight: range("s2", 13, 15),
+  // Accelerate from standing right-facing idle into walk-right stride
+  accelRight: range("s3", 1, 7),
+  // 8-frame seamless 2-step walk-right cycle
+  walkRightLoop: range("s3", 8, 15),
+};
+
+const ALL_URLS = [
+  ...range("s1", 1, 15),
+  ...range("s2", 1, 15),
+  ...range("s3", 1, 15),
+];
+
+const BASE_HEIGHT_PX = 290;
+const FLOOR_OFFSET_PX = 20;
+const WALK_FPS = 14;
+const ACTION_FPS = 15;
+const STEP_PER_FRAME_PX = 18;
+const DECEL_DIST_PX = 64;
+const ACCEL_DIST_PX = 68;
+const DECEL_DURATION = 0.36;
+const ACCEL_DURATION = 0.45;
+
+export function CharacterOverlay({
+  isPlaying,
+  runId,
+  characterScale,
+  onComplete,
+}) {
+  const hostRef = useRef(null);
+  const scaleRef = useRef(characterScale);
+  const onCompleteRef = useRef(onComplete);
+  const stateRef = useRef({
+    app: null,
+    sprite: null,
+    textures: null,
+    tickerFn: null,
+    destroyed: false,
+  });
+
+  scaleRef.current = characterScale;
+  onCompleteRef.current = onComplete;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    const st = stateRef.current;
+    st.destroyed = false;
+    let appInstance = null;
+
+    async function setup() {
+      const app = new Application();
+      await app.init({
+        resizeTo: window,
+        backgroundAlpha: 0,
+        antialias: true,
+        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        autoDensity: true,
+      });
+
+      if (st.destroyed) {
+        app.destroy(true, { children: true });
+        return;
+      }
+
+      appInstance = app;
+      app.canvas.style.display = "block";
+      app.canvas.style.width = "100%";
+      app.canvas.style.height = "100%";
+      app.canvas.style.pointerEvents = "none";
+      host.appendChild(app.canvas);
+
+      const loaded = await Assets.load(ALL_URLS);
+      if (st.destroyed) {
+        app.destroy(true, { children: true });
+        return;
+      }
+
+      // Pre-upload all textures to GPU so frame swaps never hitch mid-animation
+      if (app.renderer?.prepare?.upload) {
+        try {
+          await app.renderer.prepare.upload(Object.values(loaded));
+        } catch {
+          // Ignore if renderer prepare is unavailable
+        }
+      }
+
+      if (st.destroyed) {
+        app.destroy(true, { children: true });
+        return;
+      }
+
+      const sprite = new Sprite(loaded[SEQ.walkLeftLoop[0]]);
+      sprite.anchor.set(0.5, 1);
+      sprite.visible = false;
+      app.stage.addChild(sprite);
+
+      st.app = app;
+      st.sprite = sprite;
+      st.textures = loaded;
+    }
+
+    setup();
+
+    return () => {
+      st.destroyed = true;
+      if (st.app && st.tickerFn) {
+        st.app.ticker.remove(st.tickerFn);
+        st.tickerFn = null;
+      }
+      if (appInstance) {
+        appInstance.destroy(true, { children: true });
+      }
+      st.app = null;
+      st.sprite = null;
+      st.textures = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const { sprite } = stateRef.current;
+    if (sprite && sprite.texture) {
+      sprite.scale.set((BASE_HEIGHT_PX * characterScale) / sprite.texture.height);
+    }
+  }, [characterScale]);
+
+  useEffect(() => {
+    if (!isPlaying || runId === 0) return;
+
+    let cancelled = false;
+    let retryTimer = null;
+
+    function applyFrame(url) {
+      const { sprite, textures } = stateRef.current;
+      if (!sprite || !textures || !textures[url]) return;
+      const tex = textures[url];
+      if (sprite.texture !== tex) {
+        sprite.texture = tex;
+      }
+      sprite.scale.set((BASE_HEIGHT_PX * scaleRef.current) / tex.height);
+    }
+
+    function startSequence() {
+      if (cancelled) return;
+      const st = stateRef.current;
+      if (!st.app || !st.sprite || !st.textures) {
+        retryTimer = window.setTimeout(startSequence, 60);
+        return;
+      }
+
+      const { app, sprite } = st;
+      if (st.tickerFn) {
+        app.ticker.remove(st.tickerFn);
+        st.tickerFn = null;
+      }
+
+      const scale = scaleRef.current;
+      const stepPx = STEP_PER_FRAME_PX * scale;
+      const walkSpeed = WALK_FPS * stepPx;
+      const cycleDist = SEQ.walkLeftLoop.length * stepPx;
+
+      const stageW = app.screen.width;
+      const centerX = stageW * 0.5;
+      const decelStartX = centerX + DECEL_DIST_PX * scale;
+      const minStartX = stageW + 180;
+      const numCycles = Math.max(1, Math.ceil((minStartX - decelStartX) / cycleDist));
+      const startX = decelStartX + numCycles * cycleDist;
+      const walkLeftDuration = (startX - decelStartX) / walkSpeed;
+
+      const accelEndX = centerX + ACCEL_DIST_PX * scale;
+      const exitX = stageW + 200;
+      const walkRightDuration = Math.max(0.5, (exitX - accelEndX) / walkSpeed);
+
+      const actionFrameDur = 1 / ACTION_FPS;
+      const turnToCamDur = SEQ.turnToCamera.length * actionFrameDur;
+      const touchHeadsetDur = SEQ.touchHeadset.length * actionFrameDur;
+      const listenDur = SEQ.listenHold.reduce((sum, item) => sum + item.duration, 0);
+      const turnRightDur = SEQ.turnRight.length * actionFrameDur;
+
+      // Cumulative timeline timestamps
+      const tWalkLeftEnd = walkLeftDuration;
+      const tDecelEnd = tWalkLeftEnd + DECEL_DURATION;
+      const tTurnCamEnd = tDecelEnd + turnToCamDur;
+      const tTouchEnd = tTurnCamEnd + touchHeadsetDur;
+      const tListenEnd = tTouchEnd + listenDur;
+      const tTurnRightEnd = tListenEnd + turnRightDur;
+      const tAccelEnd = tTurnRightEnd + ACCEL_DURATION;
+      const tTotalEnd = tAccelEnd + walkRightDuration;
+
+      let elapsed = 0;
+
+      sprite.visible = true;
+      sprite.x = startX;
+      sprite.y = app.screen.height - FLOOR_OFFSET_PX;
+      applyFrame(SEQ.walkLeftLoop[0]);
+
+      const onTick = (ticker) => {
+        if (cancelled) return;
+        const dt = Math.min(ticker.deltaMS / 1000, 0.05);
+        elapsed += dt;
+        sprite.y = app.screen.height - FLOOR_OFFSET_PX;
+
+        if (elapsed < tWalkLeftEnd) {
+          const p = elapsed / walkLeftDuration;
+          sprite.x = startX - (startX - decelStartX) * p;
+          const traveled = startX - sprite.x;
+          const idx = Math.floor(traveled / stepPx) % SEQ.walkLeftLoop.length;
+          applyFrame(SEQ.walkLeftLoop[idx]);
+          return;
+        }
+
+        if (elapsed < tDecelEnd) {
+          const localT = elapsed - tWalkLeftEnd;
+          const p = Math.min(1, localT / DECEL_DURATION);
+          const easeOut = 1 - (1 - p) * (1 - p);
+          sprite.x = decelStartX - (decelStartX - centerX) * easeOut;
+          const idx = Math.min(
+            SEQ.decelLeft.length - 1,
+            Math.floor(p * SEQ.decelLeft.length)
+          );
+          applyFrame(SEQ.decelLeft[idx]);
+          return;
+        }
+
+        sprite.x = centerX;
+
+        if (elapsed < tTurnCamEnd) {
+          const p = (elapsed - tDecelEnd) / turnToCamDur;
+          const idx = Math.min(
+            SEQ.turnToCamera.length - 1,
+            Math.floor(p * SEQ.turnToCamera.length)
+          );
+          applyFrame(SEQ.turnToCamera[idx]);
+          return;
+        }
+
+        if (elapsed < tTouchEnd) {
+          const p = (elapsed - tTurnCamEnd) / touchHeadsetDur;
+          const idx = Math.min(
+            SEQ.touchHeadset.length - 1,
+            Math.floor(p * SEQ.touchHeadset.length)
+          );
+          applyFrame(SEQ.touchHeadset[idx]);
+          return;
+        }
+
+        if (elapsed < tListenEnd) {
+          let rem = elapsed - tTouchEnd;
+          for (const item of SEQ.listenHold) {
+            if (rem < item.duration) {
+              applyFrame(item.url);
+              return;
+            }
+            rem -= item.duration;
+          }
+          applyFrame(SEQ.listenHold[SEQ.listenHold.length - 1].url);
+          return;
+        }
+
+        if (elapsed < tTurnRightEnd) {
+          const p = (elapsed - tListenEnd) / turnRightDur;
+          const idx = Math.min(
+            SEQ.turnRight.length - 1,
+            Math.floor(p * SEQ.turnRight.length)
+          );
+          applyFrame(SEQ.turnRight[idx]);
+          return;
+        }
+
+        if (elapsed < tAccelEnd) {
+          const localT = elapsed - tTurnRightEnd;
+          const p = Math.min(1, localT / ACCEL_DURATION);
+          const easeIn = p * p;
+          sprite.x = centerX + (accelEndX - centerX) * easeIn;
+          const idx = Math.min(
+            SEQ.accelRight.length - 1,
+            Math.floor(p * SEQ.accelRight.length)
+          );
+          applyFrame(SEQ.accelRight[idx]);
+          return;
+        }
+
+        if (elapsed < tTotalEnd) {
+          const p = (elapsed - tAccelEnd) / walkRightDuration;
+          sprite.x = accelEndX + (exitX - accelEndX) * p;
+          const traveled = sprite.x - accelEndX;
+          const idx = Math.floor(traveled / stepPx) % SEQ.walkRightLoop.length;
+          applyFrame(SEQ.walkRightLoop[idx]);
+          return;
+        }
+
+        sprite.visible = false;
+        app.ticker.remove(onTick);
+        st.tickerFn = null;
+        onCompleteRef.current?.();
+      };
+
+      st.tickerFn = onTick;
+      app.ticker.add(onTick);
+    }
+
+    startSequence();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      const st = stateRef.current;
+      if (st.app && st.tickerFn) {
+        st.app.ticker.remove(st.tickerFn);
+        st.tickerFn = null;
+      }
+    };
+  }, [isPlaying, runId]);
+
+  return (
+    <div
+      ref={hostRef}
+      className="character-overlay"
+      aria-hidden="true"
+    />
+  );
+}
