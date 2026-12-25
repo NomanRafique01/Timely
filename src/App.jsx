@@ -1,423 +1,335 @@
-import { useState, useEffect } from 'react'
-import Overlay from './overlay/Overlay'
-import Site from './site/Site'
+import { useState, useMemo, useRef, useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Play } from "lucide-react";
+import { useReminders } from "./hooks/useReminders";
+import { NavRail } from "./components/NavRail";
+import { ReminderList } from "./components/ReminderList";
+import { ReminderInspector } from "./components/ReminderInspector";
+import { CharacterOverlay } from "./components/CharacterOverlay";
+import "./components/App.css";
 
-const IconBell = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-  </svg>
-)
+const VIEW_TITLES = {
+  all: "All Reminders",
+  today: "Today",
+  upcoming: "Upcoming",
+  snoozed: "Snoozed",
+  done: "Completed",
+};
 
-const IconTrash = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-    <polyline points="3 6 5 6 21 6" />
-    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-    <path d="M10 11v6" /><path d="M14 11v6" />
-    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-  </svg>
-)
+function formatNextCountdown(reminders) {
+  const upcoming = reminders
+    .filter((r) => r.status !== "done" && r.dueAt)
+    .map((r) => ({ ...r, ms: new Date(r.dueAt).getTime() }))
+    .filter((r) => r.ms >= Date.now())
+    .sort((a, b) => a.ms - b.ms)[0];
 
-const NAV = ['Overview', 'Reminders', 'Settings']
-
-const fieldLabel = () => ({
-  fontSize: 10,
-  fontWeight: 700,
-  letterSpacing: '0.08em',
-  textTransform: 'uppercase',
-  color: 'var(--muted)',
-})
-
-const baseInput = {
-  height: 40,
-  padding: '0 14px',
-  fontSize: 13,
-  color: 'var(--text)',
-  background: 'var(--bg)',
-  border: '1px solid var(--border)',
-  borderRadius: 3,
-  outline: 'none',
-  width: '100%',
-  fontFamily: 'inherit',
-}
-
-const chip = {
-  background: 'var(--accent-light)',
-  color: 'var(--deep)',
-  fontSize: 11,
-  fontWeight: 700,
-  padding: '3px 8px',
-  borderRadius: 2,
-}
-
-function Field({ label, id, children }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <label htmlFor={id} style={fieldLabel()}>{label}</label>
-      {children}
-    </div>
-  )
-}
-
-function SectionLabel({ text }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 28 }}>
-      <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.14em', color: 'var(--deep)', whiteSpace: 'nowrap' }}>
-        {text}
-      </span>
-      <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-    </div>
-  )
+  if (!upcoming) return "No upcoming";
+  const diffMins = Math.max(1, Math.round((upcoming.ms - Date.now()) / 60000));
+  if (diffMins < 60) return `In ${diffMins}m`;
+  const hrs = Math.floor(diffMins / 60);
+  const mins = diffMins % 60;
+  return mins > 0 ? `In ${hrs}h ${mins}m` : `In ${hrs}h`;
 }
 
 export default function App() {
-  const [reminders, setReminders] = useState([])
-  const [clock, setClock] = useState('')
-  const [activeNav, setActiveNav] = useState('Reminders')
-  const [form, setForm] = useState({ time: '', date: '', category: '', message: '', repeat: 'Once' })
-  const [hoveredNav, setHoveredNav] = useState(null)
-  const [hoveredDelete, setHoveredDelete] = useState(null)
-  const [submitHovered, setSubmitHovered] = useState(false)
-  const [focusedField, setFocusedField] = useState(null)
-  const [day, setDay] = useState('')
-  const [date, setDate] = useState('')
-  const [view, setView] = useState('site')
+  const {
+    reminders,
+    createReminder,
+    updateReminder,
+    toggleDone,
+    snoozeReminder,
+    deleteReminder,
+  } = useReminders();
+
+  const [activeView, setActiveView] = useState("all");
+  const [activeTag, setActiveTag] = useState(null);
+  const [priorityFilter, setPriorityFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedId, setSelectedId] = useState(() => reminders[0]?.id ?? null);
+  const [agentPlaying, setAgentPlaying] = useState(false);
+  const [agentRunId, setAgentRunId] = useState(0);
+  const [characterScale, setCharacterScale] = useState(1);
+  const [appInfo, setAppInfo] = useState({
+    name: "Timely",
+    version: "0.1.0",
+    phase: "Phase 1 — Core Dashboard",
+  });
+
+  const searchInputRef = useRef(null);
 
   useEffect(() => {
-    const tick = () => {
-      const now = new Date()
-      setClock(now.toLocaleTimeString('en-GB', { hour12: false }))
-      setDay(now.toLocaleDateString('en-US', { weekday: 'long' }))
-      setDate(now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))
+    invoke("get_app_info")
+      .then((info) => {
+        if (info?.name) setAppInfo(info);
+      })
+      .catch(() => {
+        // Running in browser Vite preview without Tauri shell
+      });
+  }, []);
+
+  const counts = useMemo(() => {
+    const todayStr = new Date().toDateString();
+    return {
+      all: reminders.filter((r) => r.status !== "done").length,
+      today: reminders.filter(
+        (r) =>
+          r.status !== "done" &&
+          r.dueAt &&
+          new Date(r.dueAt).toDateString() === todayStr
+      ).length,
+      upcoming: reminders.filter(
+        (r) =>
+          r.status === "scheduled" &&
+          r.dueAt &&
+          new Date(r.dueAt).getTime() > Date.now()
+      ).length,
+      snoozed: reminders.filter((r) => r.status === "snoozed").length,
+      done: reminders.filter((r) => r.status === "done").length,
+    };
+  }, [reminders]);
+
+  const summary = useMemo(() => {
+    const active = reminders.filter((r) => r.status !== "done");
+    const overdue = active.filter(
+      (r) => r.dueAt && new Date(r.dueAt).getTime() < Date.now()
+    ).length;
+    const high = active.filter((r) => r.priority === "high").length;
+    return {
+      dueToday: counts.today,
+      overdue,
+      high,
+      nextLabel: formatNextCountdown(reminders),
+    };
+  }, [reminders, counts.today]);
+
+  const tags = useMemo(() => {
+    const map = new Map();
+    for (const r of reminders) {
+      if (r.status === "done" || !r.tag) continue;
+      map.set(r.tag, (map.get(r.tag) ?? 0) + 1);
     }
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [])
+    return Array.from(map.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [reminders]);
 
-  const handleChange = (e) => {
-    const { name, value } = e.target
-    setForm((f) => ({ ...f, [name]: value }))
-  }
+  const filteredReminders = useMemo(() => {
+    const todayStr = new Date().toDateString();
+    const q = searchQuery.trim().toLowerCase();
 
-  const handleSubmit = () => {
-    if (!form.time.trim() || !form.message.trim()) return
-    setReminders((r) => [...r, { id: Date.now(), ...form }])
-    setForm({ time: '', date: '', category: '', message: '', repeat: 'Once' })
-  }
+    return reminders
+      .filter((r) => {
+        if (activeTag) return r.status !== "done" && r.tag === activeTag;
+        if (activeView === "all") return r.status !== "done";
+        if (activeView === "today") {
+          return (
+            r.status !== "done" &&
+            r.dueAt &&
+            new Date(r.dueAt).toDateString() === todayStr
+          );
+        }
+        if (activeView === "upcoming") {
+          return (
+            r.status === "scheduled" &&
+            r.dueAt &&
+            new Date(r.dueAt).getTime() > Date.now()
+          );
+        }
+        if (activeView === "snoozed") return r.status === "snoozed";
+        if (activeView === "done") return r.status === "done";
+        return true;
+      })
+      .filter((r) => {
+        if (priorityFilter === "high") return r.priority === "high";
+        if (priorityFilter === "overdue") {
+          return (
+            r.status !== "done" &&
+            r.dueAt &&
+            new Date(r.dueAt).getTime() < Date.now()
+          );
+        }
+        return true;
+      })
+      .filter((r) => {
+        if (!q) return true;
+        return (
+          r.title.toLowerCase().includes(q) ||
+          r.notes.toLowerCase().includes(q) ||
+          r.tag.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => (a.dueAt || "").localeCompare(b.dueAt || ""));
+  }, [reminders, activeView, activeTag, priorityFilter, searchQuery]);
 
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter') handleSubmit()
-  }
+  const selectedReminder = useMemo(
+    () => reminders.find((r) => r.id === selectedId) ?? null,
+    [reminders, selectedId]
+  );
+
+  const handleCreate = (title) => {
+    const id = createReminder(title);
+    setActiveTag(null);
+    setActiveView("all");
+    setPriorityFilter("all");
+    setSelectedId(id);
+  };
 
   const handleDelete = (id) => {
-    setReminders((r) => r.filter((item) => item.id !== id))
-  }
+    const idx = filteredReminders.findIndex((r) => r.id === id);
+    const nextItem =
+      filteredReminders[idx + 1] ?? filteredReminders[idx - 1] ?? null;
+    deleteReminder(id);
+    setSelectedId(nextItem?.id ?? null);
+  };
 
-  const inputStyle = (fieldId) => ({
-    ...baseInput,
-    borderColor: focusedField === fieldId ? 'var(--deep)' : 'var(--border)',
-  })
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      const isEditing =
+        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
-  if (view === 'site') {
-    return <Site onOpenApp={() => setView('app')} />
-  }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (e.key === "Escape" && isEditing) {
+        document.activeElement?.blur();
+        return;
+      }
+
+      if (isEditing) return;
+
+      if (e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        handleCreate();
+      } else if (e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        const idx = filteredReminders.findIndex((r) => r.id === selectedId);
+        const next = filteredReminders[idx + 1] ?? filteredReminders[0];
+        if (next) setSelectedId(next.id);
+      } else if (e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        const idx = filteredReminders.findIndex((r) => r.id === selectedId);
+        const prev =
+          filteredReminders[idx - 1] ??
+          filteredReminders[filteredReminders.length - 1];
+        if (prev) setSelectedId(prev.id);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [filteredReminders, selectedId]);
+
+  const handleTriggerAgent = () => {
+    setAgentPlaying(true);
+    setAgentRunId((n) => n + 1);
+  };
+
+  const currentTitle = activeTag ? `# ${activeTag}` : VIEW_TITLES[activeView];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', background: 'var(--deep)' }}>
-
-      <div style={{
-        height: 56,
-        minHeight: 56,
-        background: 'var(--deep)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '0 40px',
-      }}>
-        <span style={{ color: 'white', fontSize: 15, fontWeight: 700, letterSpacing: '-0.3px' }}>
-          Timely
-        </span>
-        <div style={{ display: 'flex', gap: 4 }}>
-          {NAV.map((item) => {
-            const isActive = activeNav === item
-            const isHovered = hoveredNav === item
-            return (
-              <button
-                key={item}
-                onClick={() => setActiveNav(item)}
-                onMouseEnter={() => setHoveredNav(item)}
-                onMouseLeave={() => setHoveredNav(null)}
-                style={{
-                  padding: '6px 16px',
-                  borderRadius: 2,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  letterSpacing: '0.04em',
-                  textTransform: 'uppercase',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontFamily: 'inherit',
-                  background: isActive
-                    ? 'rgba(255,255,255,0.12)'
-                    : isHovered
-                    ? 'rgba(255,255,255,0.07)'
-                    : 'transparent',
-                  color: isActive ? 'white' : 'rgba(255,255,255,0.4)',
-                }}
-              >
-                {item}
-              </button>
-            )
-          })}
+    <div className="app-frame">
+      <div className="summary-strip" aria-label="Workspace summary">
+        <div className="summary-cell">
+          <span className="summary-cell__label">Due today</span>
+          <span className="summary-cell__value tabular-nums">
+            {summary.dueToday}
+          </span>
+        </div>
+        <div className="summary-cell">
+          <span className="summary-cell__label">Overdue</span>
+          <span
+            className={`summary-cell__value tabular-nums ${
+              summary.overdue > 0 ? "is-alert" : ""
+            }`}
+          >
+            {summary.overdue}
+          </span>
+        </div>
+        <div className="summary-cell">
+          <span className="summary-cell__label">High priority</span>
+          <span className="summary-cell__value tabular-nums">
+            {summary.high}
+          </span>
+        </div>
+        <div className="summary-cell">
+          <span className="summary-cell__label">Next reminder</span>
+          <span className="summary-cell__value tabular-nums">
+            {summary.nextLabel}
+          </span>
+        </div>
+        <div className="summary-cell summary-cell--agent">
+          <label htmlFor="agent-size" className="summary-cell__label">
+            Size
+          </label>
+          <select
+            id="agent-size"
+            className="agent-size-select tabular-nums"
+            value={characterScale}
+            onChange={(e) => setCharacterScale(Number(e.target.value))}
+            aria-label="Character size"
+          >
+            <option value={0.75}>0.75x</option>
+            <option value={1}>1.0x</option>
+            <option value={1.25}>1.25x</option>
+            <option value={1.5}>1.5x</option>
+            <option value={1.85}>1.85x</option>
+          </select>
+          <button
+            type="button"
+            className="btn-primary agent-trigger-btn"
+            onClick={handleTriggerAgent}
+          >
+            <Play size={13} strokeWidth={2.2} />
+            <span>{agentPlaying ? "Replay Agent" : "Play Agent"}</span>
+          </button>
         </div>
       </div>
 
-      <div style={{
-        height: 140,
-        minHeight: 140,
-        background: 'var(--deep)',
-        borderBottom: '1px solid rgba(255,255,255,0.08)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '0 40px',
-      }}>
-        <div style={{
-          fontSize: 72,
-          fontWeight: 200,
-          color: 'white',
-          letterSpacing: '-4px',
-          fontVariantNumeric: 'tabular-nums',
-          lineHeight: 1,
-        }}>
-          {clock}
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)' }}>
-            {day}
-          </span>
-          <span style={{ fontSize: 14, fontWeight: 400, color: 'rgba(255,255,255,0.75)' }}>
-            {date}
-          </span>
-          <span style={{ fontSize: 11, fontWeight: 400, color: 'rgba(255,255,255,0.35)' }}>
-            {reminders.length} {reminders.length === 1 ? 'reminder' : 'reminders'} active
-          </span>
-        </div>
+      <div className="app-shell">
+        <NavRail
+          activeView={activeView}
+          onSelectView={setActiveView}
+          counts={counts}
+          tags={tags}
+          activeTag={activeTag}
+          onSelectTag={setActiveTag}
+          onCreate={handleCreate}
+        />
+
+        <ReminderList
+          reminders={filteredReminders}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onToggleDone={toggleDone}
+          onQuickCreate={handleCreate}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          priorityFilter={priorityFilter}
+          onPriorityFilterChange={setPriorityFilter}
+          searchInputRef={searchInputRef}
+          viewTitle={currentTitle}
+        />
+
+        <ReminderInspector
+          reminder={selectedReminder}
+          onUpdate={updateReminder}
+          onToggleDone={toggleDone}
+          onSnooze={snoozeReminder}
+          onDelete={handleDelete}
+          appInfo={appInfo}
+        />
       </div>
 
-      <div style={{
-        flex: 1,
-        overflow: 'hidden',
-        background: 'var(--bg)',
-        display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
-      }}>
-
-        <div style={{
-          padding: '36px 40px',
-          overflowY: 'auto',
-          borderRight: '1px solid var(--border)',
-        }}>
-          <SectionLabel text="SCHEDULE" />
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <Field label="Time" id="time">
-              <input
-                id="time"
-                type="time"
-                name="time"
-                value={form.time}
-                onChange={handleChange}
-                onFocus={() => setFocusedField('time')}
-                onBlur={() => setFocusedField(null)}
-                style={inputStyle('time')}
-              />
-            </Field>
-
-            <Field label="Date" id="date">
-              <input
-                id="date"
-                type="date"
-                name="date"
-                value={form.date}
-                onChange={handleChange}
-                onFocus={() => setFocusedField('date')}
-                onBlur={() => setFocusedField(null)}
-                style={inputStyle('date')}
-              />
-            </Field>
-
-            <Field label="Category" id="category">
-              <select
-                id="category"
-                name="category"
-                value={form.category}
-                onChange={handleChange}
-                onFocus={() => setFocusedField('category')}
-                onBlur={() => setFocusedField(null)}
-                style={{ ...inputStyle('category'), appearance: 'none', cursor: 'pointer' }}
-              >
-                <option value="" disabled>Select category</option>
-                <option value="Drink Water">Drink Water</option>
-                <option value="Meeting">Meeting</option>
-                <option value="Break">Break</option>
-                <option value="Exercise">Exercise</option>
-                <option value="Medicine">Medicine</option>
-                <option value="Custom">Custom</option>
-              </select>
-            </Field>
-
-            <Field label="Repeat" id="repeat">
-              <select
-                id="repeat"
-                name="repeat"
-                value={form.repeat}
-                onChange={handleChange}
-                onFocus={() => setFocusedField('repeat')}
-                onBlur={() => setFocusedField(null)}
-                style={{ ...inputStyle('repeat'), appearance: 'none', cursor: 'pointer' }}
-              >
-                <option value="Once">Once</option>
-                <option value="Daily">Daily</option>
-                <option value="Weekly">Weekly</option>
-              </select>
-            </Field>
-
-            <Field label="Message" id="message">
-              <input
-                id="message"
-                type="text"
-                name="message"
-                value={form.message}
-                onChange={handleChange}
-                onFocus={() => setFocusedField('message')}
-                onBlur={() => setFocusedField(null)}
-                onKeyDown={handleKeyDown}
-                placeholder="What should I remind you?"
-                style={inputStyle('message')}
-              />
-            </Field>
-
-            <button
-              onClick={handleSubmit}
-              onMouseEnter={() => setSubmitHovered(true)}
-              onMouseLeave={() => setSubmitHovered(false)}
-              style={{
-                height: 42,
-                background: submitHovered ? 'var(--deep-soft)' : 'var(--deep)',
-                color: 'white',
-                fontSize: 12,
-                fontWeight: 700,
-                letterSpacing: '0.1em',
-                textTransform: 'uppercase',
-                borderRadius: 3,
-                border: 'none',
-                cursor: 'pointer',
-                width: '100%',
-                fontFamily: 'inherit',
-                marginTop: 8,
-              }}
-            >
-              Add Reminder
-            </button>
-          </div>
-        </div>
-
-        <div style={{
-          padding: '36px 40px',
-          overflowY: 'auto',
-        }}>
-          <SectionLabel text="ACTIVE" />
-
-          <div style={{ fontSize: 12, fontWeight: 400, color: 'var(--muted)', marginBottom: 20 }}>
-            {reminders.length} {reminders.length === 1 ? 'reminder' : 'reminders'} scheduled
-          </div>
-
-          {reminders.length === 0 ? (
-            <div style={{ marginTop: 60, textAlign: 'center' }}>
-              <span style={{ color: 'var(--muted-light)', display: 'flex', justifyContent: 'center' }}>
-                <IconBell size={24} />
-              </span>
-              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--muted)', marginTop: 16 }}>
-                Nothing scheduled.
-              </div>
-              <div style={{ fontSize: 12, fontWeight: 400, color: 'var(--muted-light)', marginTop: 4 }}>
-                Add a reminder using the form.
-              </div>
-            </div>
-          ) : (
-            reminders.map((r) => (
-              <div
-                key={r.id}
-                style={{
-                  background: 'var(--card)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 4,
-                  padding: '14px 16px',
-                  marginBottom: 8,
-                  position: 'relative',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    letterSpacing: '0.08em',
-                    textTransform: 'uppercase',
-                    color: 'var(--deep)',
-                  }}>
-                    {r.category || 'Uncategorized'}
-                  </span>
-                  <button
-                    onClick={() => handleDelete(r.id)}
-                    onMouseEnter={() => setHoveredDelete(r.id)}
-                    onMouseLeave={() => setHoveredDelete(null)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      padding: 4,
-                      color: hoveredDelete === r.id ? 'var(--text)' : 'var(--muted-light)',
-                      display: 'flex',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <IconTrash />
-                  </button>
-                </div>
-
-                <div style={{ fontSize: 14, fontWeight: 400, color: 'var(--text)', lineHeight: 1.4, marginTop: 6 }}>
-                  {r.message}
-                </div>
-
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}>
-                  <span style={chip}>
-                    {r.time}{r.date ? ` · ${r.date}` : ''}
-                  </span>
-                  <span style={chip}>
-                    {r.repeat}
-                  </span>
-                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <span style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: '50%',
-                      background: '#16a34a',
-                      display: 'inline-block',
-                      flexShrink: 0,
-                    }} />
-                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)' }}>
-                      Active
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-      <Overlay />
+      <CharacterOverlay
+        isPlaying={agentPlaying}
+        runId={agentRunId}
+        characterScale={characterScale}
+        onComplete={() => setAgentPlaying(false)}
+      />
     </div>
-  )
+  );
 }
