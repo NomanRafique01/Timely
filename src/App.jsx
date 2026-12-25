@@ -50,7 +50,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState(() => reminders[0]?.id ?? null);
   const [agentPlaying, setAgentPlaying] = useState(false);
   const [agentRunId, setAgentRunId] = useState(0);
-  const [characterScale, setCharacterScale] = useState(1);
+  const [characterScale, setCharacterScale] = useState(1.25);
   const [agentMessage, setAgentMessage] = useState(() => {
     try {
       return (
