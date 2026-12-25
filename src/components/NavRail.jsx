@@ -29,7 +29,7 @@ export function NavRail({
     <aside className="nav-rail" aria-label="Reminder views">
       <div className="nav-rail__header">
         <div className="nav-rail__brand">
-          <span className="nav-rail__mark" aria-hidden="true" />
+          <img src="/icon.png" alt="" className="nav-rail__logo" aria-hidden="true" />
           <span className="nav-rail__title">Timely</span>
         </div>
         <button
