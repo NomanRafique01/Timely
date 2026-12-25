@@ -44,13 +44,13 @@ const ALL_URLS = [
 
 const BASE_HEIGHT_PX = 290;
 const FLOOR_OFFSET_PX = 20;
-const WALK_FPS = 14;
-const ACTION_FPS = 15;
-const STEP_PER_FRAME_PX = 18;
-const DECEL_DIST_PX = 64;
-const ACCEL_DIST_PX = 68;
-const DECEL_DURATION = 0.36;
-const ACCEL_DURATION = 0.45;
+const WALK_FPS = 9;
+const ACTION_FPS = 11;
+const STEP_PER_FRAME_PX = 17.5;
+const DECEL_DIST_PX = 58;
+const ACCEL_DIST_PX = 62;
+const DECEL_DURATION = 0.5;
+const ACCEL_DURATION = 0.56;
 
 export function CharacterOverlay({
   isPlaying,
@@ -244,7 +244,7 @@ export function CharacterOverlay({
         if (elapsed < tDecelEnd) {
           const localT = elapsed - tWalkLeftEnd;
           const p = Math.min(1, localT / DECEL_DURATION);
-          const easeOut = 1 - (1 - p) * (1 - p);
+          const easeOut = 1 - Math.pow(1 - p, 3);
           sprite.x = decelStartX - (decelStartX - centerX) * easeOut;
           const idx = Math.min(
             SEQ.decelLeft.length - 1,
@@ -302,7 +302,7 @@ export function CharacterOverlay({
         if (elapsed < tAccelEnd) {
           const localT = elapsed - tTurnRightEnd;
           const p = Math.min(1, localT / ACCEL_DURATION);
-          const easeIn = p * p;
+          const easeIn = p * p * (0.4 + 0.6 * p);
           sprite.x = centerX + (accelEndX - centerX) * easeIn;
           const idx = Math.min(
             SEQ.accelRight.length - 1,
