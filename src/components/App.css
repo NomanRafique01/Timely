@@ -931,12 +931,40 @@
 
 /* ---- Agent Containment Silo (Full Lower-Bay Height Touching Hero Header) ---- */
 .agent-silo {
+  position: relative;
   height: 100%;
   width: clamp(196px, 17vw, 248px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   user-select: none;
+}
+
+.agent-silo__bubble {
+  left: calc(100% + 12px);
+  top: 22%;
+  bottom: auto;
+  z-index: 30;
+  width: min(296px, 34vw);
+  pointer-events: none;
+}
+
+@media (max-width: 767px) {
+  .agent-silo__bubble {
+    left: 12px;
+    top: auto;
+    bottom: calc(100% + 10px);
+    width: min(296px, calc(100vw - 24px));
+  }
+
+  .agent-silo__bubble::before {
+    left: 22px;
+    bottom: -7px;
+    border-left: none;
+    border-top: none;
+    border-right: 1px solid rgba(228, 228, 231, 0.2);
+    border-bottom: 1px solid rgba(228, 228, 231, 0.2);
+  }
 }
 
 /* Recessed Glass Chamber */

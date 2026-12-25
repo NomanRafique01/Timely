@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { commsAudio } from "../utils/commsAudio";
 
 const SILO_FRAMES = [
   "/agent-frames/s2_05.png", // 0: standing idle (front)
@@ -11,14 +12,31 @@ const SILO_FRAMES = [
   "/agent-frames/s2_12.png", // 7: touch mic 2
 ];
 
+const SILO_VOICE_LINES = [
+  "Unit One standing by. All deadlines are on my radar — say the word to deploy.",
+  "Comms check clear. Stay locked in on your next target; I've got the perimeter.",
+  "Silo telemetry nominal. Ready to brief on your command, boss.",
+];
+
 const RAISE_SEQ = [1, 2, 3, 4, 5, 6];
 const LOWER_SEQ = [5, 4, 3, 2, 1, 0];
 
 export function AgentSilo() {
   const [frameIdx, setFrameIdx] = useState(0);
   const [isMicCheck, setIsMicCheck] = useState(false);
+  const [bubble, setBubble] = useState({
+    visible: false,
+    closing: false,
+    words: [],
+    visibleCount: 0,
+    isSpeaking: false,
+  });
+
   const isAnimatingRef = useRef(false);
+  const isSpeakingRef = useRef(false);
+  const lastLineIdxRef = useRef(-1);
   const timersRef = useRef([]);
+  const talkTimersRef = useRef([]);
 
   useEffect(() => {
     SILO_FRAMES.forEach((src) => {
@@ -32,14 +50,25 @@ export function AgentSilo() {
     timersRef.current = [];
   };
 
+  const clearTalkTimers = () => {
+    talkTimersRef.current.forEach((id) => clearTimeout(id));
+    talkTimersRef.current = [];
+  };
+
   const scheduleTimeout = (fn, delay) => {
     const id = setTimeout(fn, delay);
     timersRef.current.push(id);
     return id;
   };
 
+  const scheduleTalkTimeout = (fn, delay) => {
+    const id = setTimeout(fn, delay);
+    talkTimersRef.current.push(id);
+    return id;
+  };
+
   const playMicCheck = (onDone) => {
-    if (isAnimatingRef.current) return;
+    if (isAnimatingRef.current || isSpeakingRef.current) return;
     isAnimatingRef.current = true;
     setIsMicCheck(true);
 
@@ -52,6 +81,10 @@ export function AgentSilo() {
 
     let i = 0;
     const tick = () => {
+      if (isSpeakingRef.current) {
+        isAnimatingRef.current = false;
+        return;
+      }
       if (i < seq.length) {
         setFrameIdx(seq[i]);
         const d = durations[i] ?? 80;
@@ -66,6 +99,119 @@ export function AgentSilo() {
     tick();
   };
 
+  const triggerSiloComms = () => {
+    clearTalkTimers();
+    commsAudio.unlock();
+    commsAudio.stopSpeaking();
+
+    // Pick next message without repeating the previous one
+    let nextIdx = Math.floor(Math.random() * SILO_VOICE_LINES.length);
+    if (SILO_VOICE_LINES.length > 1 && nextIdx === lastLineIdxRef.current) {
+      nextIdx = (nextIdx + 1) % SILO_VOICE_LINES.length;
+    }
+    lastLineIdxRef.current = nextIdx;
+    const text = SILO_VOICE_LINES[nextIdx];
+    const words = text.split(/\s+/).filter(Boolean);
+
+    isSpeakingRef.current = true;
+    isAnimatingRef.current = false;
+    setIsMicCheck(true);
+
+    setBubble({
+      visible: true,
+      closing: false,
+      words,
+      visibleCount: 0,
+      isSpeaking: true,
+    });
+
+    // Raise hand to earpiece, then hold & pulse mic frames while speaking
+    let raiseStep = 0;
+    const stepRaise = () => {
+      if (!isSpeakingRef.current) return;
+      if (raiseStep < RAISE_SEQ.length) {
+        setFrameIdx(RAISE_SEQ[raiseStep]);
+        raiseStep++;
+        scheduleTalkTimeout(stepRaise, 55);
+      } else {
+        const pulseMic = (toggle) => {
+          if (!isSpeakingRef.current) return;
+          setFrameIdx(toggle ? 7 : 6);
+          scheduleTalkTimeout(() => pulseMic(!toggle), 320);
+        };
+        pulseMic(true);
+      }
+    };
+    stepRaise();
+
+    commsAudio.playCommsOpen();
+
+    // Fallback progressive reveal in case speechSynthesis is unavailable
+    let fallbackWord = 0;
+    let boundaryActive = false;
+    const runFallbackReveal = () => {
+      if (!isSpeakingRef.current || boundaryActive) return;
+      if (fallbackWord < words.length) {
+        fallbackWord++;
+        setBubble((prev) => ({
+          ...prev,
+          visibleCount: Math.max(prev.visibleCount, fallbackWord),
+        }));
+        scheduleTalkTimeout(runFallbackReveal, 210);
+      }
+    };
+    scheduleTalkTimeout(runFallbackReveal, 260);
+
+    const finishSpeech = () => {
+      if (!isSpeakingRef.current) return;
+      isSpeakingRef.current = false;
+      clearTalkTimers();
+      commsAudio.playCommsClose();
+
+      setBubble((prev) => ({
+        ...prev,
+        visibleCount: words.length,
+        isSpeaking: false,
+      }));
+
+      // Lower hand back to idle
+      let lowerStep = 0;
+      const stepLower = () => {
+        if (lowerStep < LOWER_SEQ.length) {
+          setFrameIdx(LOWER_SEQ[lowerStep]);
+          lowerStep++;
+          scheduleTalkTimeout(stepLower, 65);
+        } else {
+          setIsMicCheck(false);
+        }
+      };
+      stepLower();
+
+      // Close bubble after brief pause
+      scheduleTalkTimeout(() => {
+        setBubble((prev) => (prev.visible ? { ...prev, closing: true } : prev));
+        scheduleTalkTimeout(() => {
+          setBubble((prev) => (prev.visible ? { ...prev, visible: false, closing: false } : prev));
+        }, 200);
+      }, 1050);
+    };
+
+    const started = commsAudio.speakAgentMessage(text, {
+      onWordCount: (count) => {
+        boundaryActive = true;
+        setBubble((prev) => ({
+          ...prev,
+          visibleCount: Math.max(prev.visibleCount, count),
+        }));
+      },
+      onEnd: finishSpeech,
+    });
+
+    if (!started) {
+      scheduleTalkTimeout(finishSpeech, Math.max(1800, words.length * 240));
+    }
+  };
+
   useEffect(() => {
     const scheduleAmbient = () => {
       const waitMs = 7000 + Math.random() * 5000;
@@ -75,23 +221,27 @@ export function AgentSilo() {
     };
 
     scheduleAmbient();
-    return clearTimers;
+    return () => {
+      clearTimers();
+      clearTalkTimers();
+      commsAudio.stopSpeaking();
+    };
   }, []);
 
   return (
     <section className="agent-silo" aria-label="Agent Containment Silo">
       <div
         className={`agent-silo__chamber ${isMicCheck ? "is-comms" : ""}`}
-        onClick={() => playMicCheck()}
+        onClick={triggerSiloComms}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            playMicCheck();
+            triggerSiloComms();
           }
         }}
-        title="Agent Silo"
+        title="Click to hail Agent"
       >
         {/* Top & Bottom Metallic Bulkhead Caps */}
         <div className="agent-silo__cap agent-silo__cap--top" aria-hidden="true">
@@ -214,6 +364,42 @@ export function AgentSilo() {
         {/* Glass Specular Reflection */}
         <div className="agent-silo__glass" aria-hidden="true" />
       </div>
+
+      {bubble.visible && (
+        <div
+          className={`agent-bubble agent-silo__bubble ${
+            bubble.closing ? "is-closing" : ""
+          }`}
+          role="status"
+          aria-live="polite"
+        >
+          <div className="agent-bubble__header">
+            <span
+              className={`agent-bubble__dot ${bubble.isSpeaking ? "is-live" : ""}`}
+            />
+            <span className="agent-bubble__label">
+              {bubble.isSpeaking ? "AGENT COMMS" : "TRANSMISSION END"}
+            </span>
+            <span
+              className={`agent-bubble__bars ${bubble.isSpeaking ? "is-active" : ""}`}
+            >
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          </div>
+          <p className="agent-bubble__text">
+            {bubble.words.slice(0, bubble.visibleCount).map((word, idx) => (
+              <span key={idx} className="agent-bubble__word">
+                {word}
+                {idx < bubble.visibleCount - 1 ? " " : ""}
+              </span>
+            ))}
+            {bubble.isSpeaking && <span className="agent-bubble__cursor" />}
+          </p>
+        </div>
+      )}
     </section>
   );
 }
