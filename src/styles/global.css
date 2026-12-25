@@ -25,6 +25,13 @@ body {
   user-select: none;
 }
 
+html.is-agent-overlay,
+html.is-agent-overlay body,
+html.is-agent-overlay #root {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
 input,
 textarea,
 select,

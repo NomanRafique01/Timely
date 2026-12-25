@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default capability for Timely main window","local":true,"windows":["main"],"permissions":["core:default"]}}
+{"default":{"identifier":"default","description":"Default capability for Timely main and system overlay windows","local":true,"windows":["main","agent-overlay"],"permissions":["core:default","core:event:default"]}}

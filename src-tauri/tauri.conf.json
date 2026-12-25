@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Timely",
         "width": 1200,
         "height": 780,
@@ -19,6 +20,21 @@
         "minHeight": 520,
         "resizable": true,
         "center": true
+      },
+      {
+        "label": "agent-overlay",
+        "title": "Timely Agent Overlay",
+        "url": "/?overlay=agent",
+        "width": 1280,
+        "height": 720,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "resizable": false,
+        "focus": false,
+        "visible": false
       }
     ],
     "security": {
@@ -27,6 +43,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all"
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ]
   }
 }
