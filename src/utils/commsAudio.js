@@ -1,0 +1,354 @@
+/**
+ * Procedural Secret Service / tactical comms & real-time agent voice engine.
+ * Combines:
+ *   1. Encrypted earpiece squelch-open chirp (when touching headset)
+ *   2. Real-time Web Speech API (speechSynthesis) tuned for a deep, composed
+ *      Secret Service agent vocal with word-boundary sync callbacks
+ *   3. Subtle VHF/UHF radio carrier bed while speaking
+ *   4. Tactile roger / squelch-close chirp (when finishing transmission)
+ */
+
+const PREFERRED_MALE_VOICES = [
+  "microsoft andrew",
+  "microsoft guy",
+  "microsoft christopher",
+  "microsoft ryan",
+  "microsoft eric",
+  "microsoft steffan",
+  "microsoft david",
+  "microsoft mark",
+  "microsoft george",
+  "google uk english male",
+  "daniel",
+  "alex",
+  "aaron",
+  "fred",
+];
+
+class CommsAudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.masterGain = null;
+    this.noiseBuffer = null;
+    this.carrierNode = null;
+    this.carrierGain = null;
+    this.activeUtterance = null;
+    this.cachedVoice = null;
+
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+      window.speechSynthesis.addEventListener?.("voiceschanged", () => {
+        this.cachedVoice = null;
+      });
+    }
+  }
+
+  _ensureContext() {
+    if (typeof window === "undefined") return null;
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.ctx = new AudioCtx();
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.72;
+      this.masterGain.connect(this.ctx.destination);
+
+      const length = Math.floor(this.ctx.sampleRate * 0.5);
+      const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this.noiseBuffer = buffer;
+    }
+    return this.ctx;
+  }
+
+  unlock() {
+    const ctx = this._ensureContext();
+    if (ctx && ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+    }
+  }
+
+  _pickAgentVoice() {
+    if (this.cachedVoice) return this.cachedVoice;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      return null;
+    }
+    const voices = window.speechSynthesis.getVoices();
+    if (!voices || voices.length === 0) return null;
+
+    const enVoices = voices.filter((v) => /^en\b/i.test(v.lang));
+    const pool = enVoices.length > 0 ? enVoices : voices;
+
+    let best = null;
+    let bestScore = -1;
+
+    for (const v of pool) {
+      const name = v.name.toLowerCase();
+      let score = 0;
+
+      for (let i = 0; i < PREFERRED_MALE_VOICES.length; i++) {
+        if (name.includes(PREFERRED_MALE_VOICES[i])) {
+          score += 100 - i * 4;
+          break;
+        }
+      }
+      if (name.includes("natural") || name.includes("neural") || name.includes("online")) {
+        score += 25;
+      }
+      if (name.includes("male") || name.includes("man")) {
+        score += 20;
+      }
+      if (name.includes("female") || name.includes("zira") || name.includes("hazel") || name.includes("samantha")) {
+        score -= 40;
+      }
+      if (v.localService) {
+        score += 5;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = v;
+      }
+    }
+
+    this.cachedVoice = best || pool[0];
+    return this.cachedVoice;
+  }
+
+  _startCarrierBed() {
+    this._stopCarrierBed();
+    const ctx = this._ensureContext();
+    if (!ctx || !this.noiseBuffer) return;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1850, now);
+    bp.Q.setValueAtTime(1.2, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.011, now + 0.06);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+
+    this.carrierNode = src;
+    this.carrierGain = gain;
+  }
+
+  _stopCarrierBed() {
+    if (this.carrierNode && this.ctx) {
+      const now = this.ctx.currentTime;
+      try {
+        this.carrierGain?.gain.setTargetAtTime(0.0001, now, 0.02);
+        this.carrierNode.stop(now + 0.08);
+      } catch {
+        // Ignore already stopped
+      }
+    }
+    this.carrierNode = null;
+    this.carrierGain = null;
+  }
+
+  /**
+   * Tactical headset mic key-on click + brief encrypted radio squelch-open.
+   */
+  playCommsOpen() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+
+    const now = ctx.currentTime;
+
+    // 1. Physical earpiece button click
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = "triangle";
+    clickOsc.frequency.setValueAtTime(1750, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(720, now + 0.012);
+    clickGain.gain.setValueAtTime(0.0001, now);
+    clickGain.gain.linearRampToValueAtTime(0.14, now + 0.0015);
+    clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.016);
+    clickOsc.connect(clickGain);
+    clickGain.connect(this.masterGain);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.02);
+
+    // 2. Crisp dual-tone encrypted chirp
+    const chirpTime = now + 0.024;
+    const chirpOsc = ctx.createOscillator();
+    const chirpGain = ctx.createGain();
+    chirpOsc.type = "sine";
+    chirpOsc.frequency.setValueAtTime(1080, chirpTime);
+    chirpOsc.frequency.setValueAtTime(1440, chirpTime + 0.022);
+    chirpGain.gain.setValueAtTime(0.0001, chirpTime);
+    chirpGain.gain.linearRampToValueAtTime(0.085, chirpTime + 0.003);
+    chirpGain.gain.exponentialRampToValueAtTime(0.0001, chirpTime + 0.052);
+    chirpOsc.connect(chirpGain);
+    chirpGain.connect(this.masterGain);
+    chirpOsc.start(chirpTime);
+    chirpOsc.stop(chirpTime + 0.056);
+
+    // 3. Brief VHF radio carrier squelch burst
+    const squelch = ctx.createBufferSource();
+    squelch.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(2150, chirpTime);
+    filter.Q.setValueAtTime(1.8, chirpTime);
+    const sqGain = ctx.createGain();
+    sqGain.gain.setValueAtTime(0.0001, chirpTime);
+    sqGain.gain.linearRampToValueAtTime(0.05, chirpTime + 0.004);
+    sqGain.gain.exponentialRampToValueAtTime(0.0001, chirpTime + 0.042);
+    squelch.connect(filter);
+    filter.connect(sqGain);
+    sqGain.connect(this.masterGain);
+    squelch.start(chirpTime, 0, 0.05);
+  }
+
+  /**
+   * Speaks the text in real time using a deep, composed agent vocal,
+   * firing onWordCount(count) on word boundaries and onEnd() when complete.
+   * Returns false if SpeechSynthesis is unavailable.
+   */
+  speakAgentMessage(text, { onWordCount, onEnd } = {}) {
+    this.stopSpeaking();
+
+    const clean = (text || "").trim();
+    if (!clean) {
+      onEnd?.();
+      return false;
+    }
+
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      return false;
+    }
+
+    // Map character offsets to 1-based visible word counts
+    const wordRanges = [];
+    const regex = /\S+/g;
+    let match;
+    while ((match = regex.exec(clean)) !== null) {
+      wordRanges.push({
+        count: wordRanges.length + 1,
+        start: match.index,
+        end: match.index + match[0].length,
+      });
+    }
+
+    const utterance = new SpeechSynthesisUtterance(clean);
+    const voice = this._pickAgentVoice();
+    if (voice) utterance.voice = voice;
+
+    // Measured, authoritative Secret Service vocal tuning
+    utterance.pitch = 0.85;
+    utterance.rate = 0.96;
+    utterance.volume = 0.96;
+
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      this.activeUtterance = null;
+      this._stopCarrierBed();
+      onEnd?.();
+    };
+
+    utterance.onstart = () => {
+      this._startCarrierBed();
+      if (wordRanges.length > 0) {
+        onWordCount?.(1);
+      }
+    };
+
+    utterance.onboundary = (event) => {
+      if (finished) return;
+      if (typeof event.charIndex === "number") {
+        let count = 1;
+        for (let i = 0; i < wordRanges.length; i++) {
+          if (event.charIndex >= wordRanges[i].start) {
+            count = wordRanges[i].count;
+          } else {
+            break;
+          }
+        }
+        onWordCount?.(count);
+      }
+    };
+
+    utterance.onend = finish;
+    utterance.onerror = finish;
+
+    this.activeUtterance = utterance;
+    window.speechSynthesis.speak(utterance);
+    return true;
+  }
+
+  stopSpeaking() {
+    this._stopCarrierBed();
+    this.activeUtterance = null;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  /**
+   * Tactical roger / mic key-off chirp + brief squelch tail.
+   */
+  playCommsClose() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+
+    const now = ctx.currentTime;
+
+    const chirpOsc = ctx.createOscillator();
+    const chirpGain = ctx.createGain();
+    chirpOsc.type = "sine";
+    chirpOsc.frequency.setValueAtTime(1400, now);
+    chirpOsc.frequency.setValueAtTime(980, now + 0.022);
+    chirpGain.gain.setValueAtTime(0.0001, now);
+    chirpGain.gain.linearRampToValueAtTime(0.08, now + 0.003);
+    chirpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+    chirpOsc.connect(chirpGain);
+    chirpGain.connect(this.masterGain);
+    chirpOsc.start(now);
+    chirpOsc.stop(now + 0.06);
+
+    const squelch = ctx.createBufferSource();
+    squelch.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(1950, now);
+    filter.Q.setValueAtTime(1.7, now);
+    const sqGain = ctx.createGain();
+    sqGain.gain.setValueAtTime(0.0001, now);
+    sqGain.gain.linearRampToValueAtTime(0.042, now + 0.004);
+    sqGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+    squelch.connect(filter);
+    filter.connect(sqGain);
+    sqGain.connect(this.masterGain);
+    squelch.start(now, 0.05, 0.055);
+  }
+}
+
+export const commsAudio = new CommsAudioEngine();
