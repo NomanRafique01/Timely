@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
+**/target/
+temp/src-tauri/gen/
 
 # Editor directories and files
 .vscode/*
