@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react'
+import Overlay from './overlay/Overlay'
+import Site from './site/Site'
 
 const IconBell = ({ size = 16 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -79,6 +81,7 @@ export default function App() {
   const [focusedField, setFocusedField] = useState(null)
   const [day, setDay] = useState('')
   const [date, setDate] = useState('')
+  const [view, setView] = useState('site')
 
   useEffect(() => {
     const tick = () => {
@@ -115,6 +118,10 @@ export default function App() {
     ...baseInput,
     borderColor: focusedField === fieldId ? 'var(--deep)' : 'var(--border)',
   })
+
+  if (view === 'site') {
+    return <Site onOpenApp={() => setView('app')} />
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', background: 'var(--deep)' }}>
@@ -410,6 +417,7 @@ export default function App() {
           )}
         </div>
       </div>
+      <Overlay />
     </div>
   )
 }
