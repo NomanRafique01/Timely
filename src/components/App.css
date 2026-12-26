@@ -1608,10 +1608,9 @@
 
 .nav-rail__footer {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   margin-top: auto;
   flex-shrink: 0;
-  gap: var(--space-2xs);
   padding-top: var(--space-xs);
   border-top: 1px solid var(--border-subtle);
 }
@@ -2008,8 +2007,8 @@ kbd {
 .status-pill {
   display: inline-flex;
   align-items: center;
-  height: 32px;
-  padding: 0 12px;
+  min-height: 38px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   font-size: var(--text-sm);
@@ -2239,8 +2238,7 @@ kbd {
   .nav-rail__btn-label,
   .nav-rail__label,
   .nav-rail__count,
-  .nav-rail__section-title,
-  .nav-rail__footer {
+  .nav-rail__section-title {
     display: none;
   }
 
@@ -4831,6 +4829,174 @@ kbd {
   background: var(--accent-primary);
   color: var(--ink-on-accent);
   font-weight: 600;
+}
+
+/* ==========================================================================
+   About View
+   ========================================================================== */
+.about-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: var(--surface-canvas);
+}
+
+.about-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.about-header__title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
+}
+
+.about-header__subtitle {
+  margin: 4px 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+
+.about-panel {
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+}
+
+.about-hero-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.about-hero-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.about-app-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+  object-fit: cover;
+}
+
+.about-hero-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.about-title-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.about-title-line h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.about-version-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
+.about-hero-desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.about-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.about-meta-item {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  background: var(--surface-canvas);
+}
+
+.about-meta-item dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.about-meta-item dd {
+  margin: 4px 0 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.about-panel__heading {
+  margin-bottom: 12px;
+}
+
+.about-panel__heading h2 {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.about-highlights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.about-highlight-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  background: var(--surface-canvas);
+  display: grid;
+  gap: 6px;
+}
+
+.about-highlight-card h3 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.about-highlight-card p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
 }
 
 /* ==========================================================================
