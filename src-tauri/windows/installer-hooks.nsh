@@ -109,6 +109,14 @@ FunctionEnd
   nsExec::Exec 'ie4uinit.exe -show'
 !macroend
 
+!macro _TimelyPurgeAppData
+  SetShellVarContext current
+  RMDir /r "$APPDATA\com.timely.desktop"
+  RMDir /r "$LOCALAPPDATA\com.timely.desktop"
+  RMDir /r "$APPDATA\Timely"
+  RMDir /r "$LOCALAPPDATA\Timely"
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   SetDetailsView hide
   SetDetailsPrint textonly
@@ -116,6 +124,7 @@ FunctionEnd
   nsExec::Exec 'taskkill /F /IM "timely-desktop.exe" /T'
   nsExec::Exec 'taskkill /F /IM "Timely.exe" /T'
   !insertmacro _TimelyPurgeShortcuts
+  !insertmacro _TimelyPurgeAppData
   DetailPrint "Installing Timely..."
 !macroend
 
@@ -151,5 +160,6 @@ FunctionEnd
 !macro NSIS_HOOK_POSTUNINSTALL
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Timely"
   Delete "$INSTDIR\app_icon_*.ico"
+  !insertmacro _TimelyPurgeAppData
   !insertmacro _TimelyRefreshIconCache
 !macroend
