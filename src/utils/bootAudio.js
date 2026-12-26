@@ -75,7 +75,9 @@ class BootAudioEngine {
   }
 
   suspend() {
-    this.close();
+    if (this.ctx && this.ctx.state === "running") {
+      this.ctx.suspend().catch(() => {});
+    }
   }
 
   /**

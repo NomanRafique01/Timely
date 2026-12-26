@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { CalendarClock, Flag, Repeat, Tag, X } from "lucide-react";
+import { AlertCircle, CalendarClock, Flag, Repeat, Tag, X } from "lucide-react";
 import { SmoothDateTimePicker } from "./SmoothDateTimePicker";
 
 const QUICK_CATEGORIES = ["General", "Work", "Faith", "Health", "Admin"];
@@ -37,6 +37,7 @@ export function QuickAddWindow() {
   const [repeat, setRepeat] = useState("none");
   const [tag, setTag] = useState("General");
   const [saving, setSaving] = useState(false);
+  const [titleError, setTitleError] = useState(false);
   const [customCategories, setCustomCategories] = useState(loadSavedCategories);
   const [resetKey, setResetKey] = useState(0);
   const titleRef = useRef(null);
@@ -48,6 +49,7 @@ export function QuickAddWindow() {
     setRepeat("none");
     setTag("General");
     setSaving(false);
+    setTitleError(false);
     setCustomCategories(loadSavedCategories());
     setResetKey((k) => k + 1);
     requestAnimationFrame(() => titleRef.current?.focus());
@@ -103,7 +105,13 @@ export function QuickAddWindow() {
   const handleSave = async (e) => {
     e.preventDefault();
     if (saving) return;
-    const cleanTitle = title.trim() || "Untitled reminder";
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      setTitleError(true);
+      titleRef.current?.focus();
+      return;
+    }
+    setTitleError(false);
     setSaving(true);
     const reminder = {
       id: `rem-${Date.now()}`,
@@ -168,15 +176,28 @@ export function QuickAddWindow() {
         </header>
 
         <div className="quick-add-card__body">
-          <input
-            ref={titleRef}
-            type="text"
-            className="field-input quick-add-card__title-input"
-            placeholder="What do you want to remember?"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            aria-label="Reminder title"
-          />
+          <div className={`title-field-frame title-field-frame--compact ${titleError ? "is-required-error" : ""}`}>
+            <input
+              ref={titleRef}
+              type="text"
+              className="field-input quick-add-card__title-input"
+              placeholder="What do you want to remember?"
+              value={title}
+              onChange={(e) => {
+                const val = e.target.value;
+                setTitle(val);
+                if (val.trim()) setTitleError(false);
+              }}
+              aria-label="Reminder title"
+              aria-invalid={titleError}
+            />
+            {titleError && (
+              <div className="title-required-hint" role="alert">
+                <AlertCircle size={13} strokeWidth={2.2} />
+                <span>Please enter a reminder title to save.</span>
+              </div>
+            )}
+          </div>
 
           <div className="field-group">
             <label htmlFor="qa-due" className="field-label">

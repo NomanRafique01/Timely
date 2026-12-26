@@ -219,8 +219,12 @@ function MainApp() {
     const syncVisibilityClass = () => {
       document.documentElement.classList.toggle("is-window-hidden", document.hidden);
     };
+    const clearHiddenOnFocus = () => {
+      document.documentElement.classList.remove("is-window-hidden");
+    };
     syncVisibilityClass();
     document.addEventListener("visibilitychange", syncVisibilityClass);
+    window.addEventListener("focus", clearHiddenOnFocus);
 
     let unlistenTodos = null;
     listen("todos-updated", () => {
@@ -239,6 +243,7 @@ function MainApp() {
       });
     return () => {
       document.removeEventListener("visibilitychange", syncVisibilityClass);
+      window.removeEventListener("focus", clearHiddenOnFocus);
       if (unlistenTodos) unlistenTodos();
     };
   }, []);

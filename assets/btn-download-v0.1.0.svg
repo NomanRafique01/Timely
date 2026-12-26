@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 76" width="280" height="76">
+  <defs>
+    <linearGradient id="timely-card-bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#27272a"/>
+      <stop offset="100%" stop-color="#18181b"/>
+    </linearGradient>
+    <linearGradient id="timely-card-border" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#52525b"/>
+      <stop offset="50%" stop-color="#3f3f46"/>
+      <stop offset="100%" stop-color="#71717a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Card Background -->
+  <rect x="1.5" y="1.5" width="277" height="73" rx="12" fill="url(#timely-card-bg)" stroke="url(#timely-card-border)" stroke-width="1.5"/>
+
+  <!-- Windows 11 Neutral Monochrome Logo -->
+  <g transform="translate(18, 23)">
+    <rect x="0" y="0" width="13" height="13" rx="2" fill="#ffffff"/>
+    <rect x="15" y="0" width="13" height="13" rx="2" fill="#e4e4e7"/>
+    <rect x="0" y="15" width="13" height="13" rx="2" fill="#d4d4d8"/>
+    <rect x="15" y="15" width="13" height="13" rx="2" fill="#a1a1aa"/>
+  </g>
+
+  <!-- Pre-Release Tag Chip -->
+  <rect x="60" y="12" width="114" height="16" rx="8" fill="#3f3f46" stroke="#71717a" stroke-width="0.8"/>
+  <text x="117" y="23" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="8" font-weight="700" letter-spacing="0.9" fill="#f4f4f5" text-anchor="middle">PRE-RELEASE v0.1.0</text>
+
+  <!-- Main Title -->
+  <text x="60" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#ffffff" letter-spacing="0.2">Timely v0.1.0</text>
+
+  <!-- Subtitle Meta -->
+  <text x="60" y="62" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#a1a1aa">Windows x64 • Setup • 7.9 MB</text>
+
+  <!-- Download Arrow Action Pill -->
+  <g transform="translate(234, 24)">
+    <circle cx="14" cy="14" r="14" fill="#ffffff" fill-opacity="0.1" stroke="#e4e4e7" stroke-width="1.2"/>
+    <path d="M14 7v10M9.5 12.5L14 17l4.5-4.5M8 20h12" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

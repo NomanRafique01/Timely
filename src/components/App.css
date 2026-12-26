@@ -2898,6 +2898,67 @@ kbd {
   border-bottom-color: var(--accent-primary);
 }
 
+@keyframes titleNudge {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+
+.title-field-frame {
+  border-radius: var(--radius-md);
+  transition:
+    border-color var(--duration-fast) var(--ease-ui),
+    box-shadow var(--duration-fast) var(--ease-ui),
+    background-color var(--duration-fast) var(--ease-ui),
+    padding var(--duration-fast) var(--ease-ui);
+}
+
+.title-field-frame.is-required-error {
+  padding: 10px 12px;
+  background: var(--surface-panel);
+  border: 1.5px solid var(--accent-primary);
+  box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.08), var(--shadow-float);
+  animation: titleNudge 280ms var(--ease-ui);
+}
+
+.title-field-frame.is-required-error .setter-title-input {
+  border-bottom-color: var(--border-strong);
+  padding: 2px 0 8px;
+}
+
+.title-field-frame--compact.is-required-error {
+  padding: 8px 10px;
+}
+
+.title-field-frame--compact.is-required-error .quick-add-card__title-input {
+  border-color: var(--border-strong);
+}
+
+.title-required-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 4px 9px;
+  width: fit-content;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-primary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
 .setter-section {
   display: flex;
   flex-direction: column;

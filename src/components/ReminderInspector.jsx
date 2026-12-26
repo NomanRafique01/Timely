@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Trash2,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   BellPlus,
   MessageSquare,
   X,
+  AlertCircle,
 } from "lucide-react";
 import {
   buildReminderSpokenMessage,
@@ -96,10 +97,13 @@ export function ReminderInspector({
   const [draft, setDraft] = useState(() => buildDraft(reminder));
   const [justSaved, setJustSaved] = useState(false);
   const [newCategoryInput, setNewCategoryInput] = useState("");
+  const [titleError, setTitleError] = useState(false);
+  const titleInputRef = useRef(null);
 
   useEffect(() => {
     setDraft(buildDraft(reminder));
     setJustSaved(false);
+    setTitleError(false);
   }, [reminder?.id, reminder?.status, reminder?.dueAt]);
 
   if (!reminder || !draft) {
@@ -160,13 +164,23 @@ export function ReminderInspector({
 
   const patchDraft = (patch) => {
     setJustSaved(false);
+    if ("title" in patch && patch.title.trim()) {
+      setTitleError(false);
+    }
     setDraft((prev) => ({ ...prev, ...patch }));
   };
 
   const handleSave = (e) => {
     if (e) e.preventDefault();
+    const cleanTitle = draft.title.trim();
+    if (!cleanTitle) {
+      setTitleError(true);
+      titleInputRef.current?.focus();
+      return;
+    }
+    setTitleError(false);
     const payload = {
-      title: draft.title.trim() || "Untitled reminder",
+      title: cleanTitle,
       dueAt: draft.dueAt,
       repeat: draft.repeat,
       priority: draft.priority,
@@ -258,8 +272,9 @@ export function ReminderInspector({
         onSubmit={handleSave}
       >
         <div className="inspector-form">
-          <div className="field-group">
+          <div className={`field-group title-field-frame ${titleError ? "is-required-error" : ""}`}>
             <input
+              ref={titleInputRef}
               id="rem-title"
               type="text"
               className="setter-title-input"
@@ -267,7 +282,14 @@ export function ReminderInspector({
               onChange={(e) => patchDraft({ title: e.target.value })}
               placeholder="Reminder title..."
               aria-label="Reminder title"
+              aria-invalid={titleError}
             />
+            {titleError && (
+              <div className="title-required-hint" role="alert">
+                <AlertCircle size={13} strokeWidth={2.2} />
+                <span>Please enter a reminder title to save.</span>
+              </div>
+            )}
           </div>
 
           <div className="setter-section">

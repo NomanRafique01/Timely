@@ -90,7 +90,10 @@ class CommsAudioEngine {
   }
 
   suspend() {
-    this.close();
+    this.stopSpeaking();
+    if (this.ctx && this.ctx.state === "running") {
+      this.ctx.suspend().catch(() => {});
+    }
   }
 
   _pickAgentVoice() {

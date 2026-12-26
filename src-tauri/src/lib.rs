@@ -20,8 +20,16 @@ static PENDING_SUMMON: Mutex<Option<AgentSummonPayload>> = Mutex::new(None);
 
 #[cfg(target_os = "windows")]
 mod single_instance {
+    use std::sync::OnceLock;
+    use tauri::AppHandle;
+
     const ERROR_ALREADY_EXISTS: u32 = 183;
-    const SW_RESTORE: i32 = 9;
+    const EVENT_MODIFY_STATE: u32 = 0x0002;
+    const INFINITE: u32 = 0xFFFFFFFF;
+    const WAIT_OBJECT_0: u32 = 0;
+    const ASFW_ANY: u32 = u32::MAX;
+
+    static WAKE_EVENT_ADDR: OnceLock<usize> = OnceLock::new();
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -31,13 +39,25 @@ mod single_instance {
             lp_name: *const u16,
         ) -> *mut core::ffi::c_void;
         fn GetLastError() -> u32;
+        fn CreateEventW(
+            lp_event_attributes: *mut core::ffi::c_void,
+            b_manual_reset: i32,
+            b_initial_state: i32,
+            lp_name: *const u16,
+        ) -> *mut core::ffi::c_void;
+        fn OpenEventW(
+            dw_desired_access: u32,
+            b_inherit_handle: i32,
+            lp_name: *const u16,
+        ) -> *mut core::ffi::c_void;
+        fn SetEvent(h_event: *mut core::ffi::c_void) -> i32;
+        fn WaitForSingleObject(h_handle: *mut core::ffi::c_void, dw_milliseconds: u32) -> u32;
+        fn CloseHandle(h_object: *mut core::ffi::c_void) -> i32;
     }
 
     #[link(name = "user32")]
     extern "system" {
-        fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> *mut core::ffi::c_void;
-        fn ShowWindow(h_wnd: *mut core::ffi::c_void, n_cmd_show: i32) -> i32;
-        fn SetForegroundWindow(h_wnd: *mut core::ffi::c_void) -> i32;
+        fn AllowSetForegroundWindow(dw_process_id: u32) -> i32;
     }
 
     fn to_wide(s: &str) -> Vec<u16> {
@@ -46,23 +66,51 @@ mod single_instance {
 
     pub fn acquire_or_focus_existing(start_in_background: bool) -> bool {
         let mutex_name = to_wide("Local\\TimelyDesktopSingleInstanceMutex");
+        let event_name = to_wide("Local\\TimelyShowMainWindowEvent");
         unsafe {
             let handle = CreateMutexW(core::ptr::null_mut(), 1, mutex_name.as_ptr());
             if !handle.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
+                let _ = CloseHandle(handle);
                 if !start_in_background {
-                    let title = to_wide("Timely");
-                    let hwnd = FindWindowW(core::ptr::null(), title.as_ptr());
-                    if !hwnd.is_null() {
-                        ShowWindow(hwnd, SW_RESTORE);
-                        SetForegroundWindow(hwnd);
+                    let _ = AllowSetForegroundWindow(ASFW_ANY);
+                    let wake_ev = OpenEventW(EVENT_MODIFY_STATE, 0, event_name.as_ptr());
+                    if !wake_ev.is_null() {
+                        let _ = SetEvent(wake_ev);
+                        let _ = CloseHandle(wake_ev);
                     }
                 }
                 return false;
             }
-            // Keep mutex handle leaked intentionally for the process lifetime
+
+            let wake_ev = CreateEventW(core::ptr::null_mut(), 0, 0, event_name.as_ptr());
+            if !wake_ev.is_null() {
+                let _ = WAKE_EVENT_ADDR.set(wake_ev as usize);
+            }
+            // Keep mutex & event handles leaked intentionally for the process lifetime
             let _ = handle;
         }
         true
+    }
+
+    pub fn spawn_wake_listener(app: AppHandle) {
+        let Some(&ev_addr) = WAKE_EVENT_ADDR.get() else {
+            return;
+        };
+        let _ = std::thread::Builder::new()
+            .name("timely-single-instance-wake".into())
+            .spawn(move || {
+                let wake_ev = ev_addr as *mut core::ffi::c_void;
+                loop {
+                    let res = unsafe { WaitForSingleObject(wake_ev, INFINITE) };
+                    if res != WAIT_OBJECT_0 {
+                        break;
+                    }
+                    let app_handle = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        crate::show_main_window_internal(&app_handle, false);
+                    });
+                }
+            });
     }
 }
 
@@ -128,17 +176,24 @@ fn apply_compact_startup_size(win: &tauri::WebviewWindow) {
     }
 }
 
+fn show_main_window_internal(app: &AppHandle, apply_compact: bool) {
+    START_IN_BACKGROUND.store(false, Ordering::SeqCst);
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.unminimize();
+        if apply_compact {
+            apply_compact_startup_size(&main_win);
+        }
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+    }
+}
+
 #[tauri::command]
 fn show_main_window(app: AppHandle) {
     if START_IN_BACKGROUND.swap(false, Ordering::SeqCst) {
         return;
     }
-    if let Some(main_win) = app.get_webview_window("main") {
-        let _ = main_win.unminimize();
-        apply_compact_startup_size(&main_win);
-        let _ = main_win.show();
-        let _ = main_win.set_focus();
-    }
+    show_main_window_internal(&app, true);
 }
 
 #[tauri::command]
@@ -176,8 +231,7 @@ fn summon_agent_overlay_inner(app: &AppHandle, scale: f64, message: String) -> R
         }
         let _ = overlay.set_ignore_cursor_events(true);
         let _ = overlay.set_always_on_top(true);
-        let _ = overlay.show();
-        let _ = overlay.set_ignore_cursor_events(true);
+        // Keep hidden until CharacterOverlay preloads & renders frame 0, then show_agent_overlay reveals it.
         overlay
             .emit("agent-summon", payload)
             .map_err(|e| e.to_string())?;
@@ -443,6 +497,8 @@ pub fn run() {
             app.manage(signal.clone());
             scheduler::spawn_scheduler(app.handle().clone(), signal.clone());
             hotkey::spawn_space_r_listener(app.handle().clone());
+            #[cfg(target_os = "windows")]
+            single_instance::spawn_wake_listener(app.handle().clone());
 
             let show_item = MenuItem::with_id(app, "show", "Open Timely", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -455,12 +511,7 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "show" => {
-                        START_IN_BACKGROUND.store(false, Ordering::SeqCst);
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
+                        show_main_window_internal(app, false);
                     }
                     "quit" => {
                         shutdown_and_exit(app);
@@ -474,12 +525,7 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        START_IN_BACKGROUND.store(false, Ordering::SeqCst);
-                        if let Some(window) = tray.app_handle().get_webview_window("main") {
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
+                        show_main_window_internal(tray.app_handle(), false);
                     }
                 })
                 .build(app)?;

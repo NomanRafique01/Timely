@@ -637,8 +637,8 @@ export function CharacterOverlay({
       if (holdTimer !== null) window.clearTimeout(holdTimer);
       if (speakTimer !== null) window.clearTimeout(speakTimer);
       if (closeBubbleTimer !== null) window.clearTimeout(closeBubbleTimer);
-      commsAudio.close();
-      bootAudio.close();
+      commsAudio.suspend();
+      bootAudio.suspend();
       imgEl.style.visibility = "hidden";
       shadowEl.style.visibility = "hidden";
       setBubble((prev) => (prev.visible ? { ...prev, visible: false } : prev));
