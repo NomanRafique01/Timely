@@ -86,6 +86,7 @@ export function ReminderInspector({
   onAddCategory,
   onDeleteCategory,
   onCreate,
+  onSaveNew,
   onUpdate,
   onCloseEditor,
   onToggleDone,
@@ -164,7 +165,7 @@ export function ReminderInspector({
 
   const handleSave = (e) => {
     if (e) e.preventDefault();
-    onUpdate(reminder.id, {
+    const payload = {
       title: draft.title.trim() || "Untitled reminder",
       dueAt: draft.dueAt,
       repeat: draft.repeat,
@@ -173,9 +174,14 @@ export function ReminderInspector({
       notes: draft.notes,
       status: draft.status,
       spokenMessage: effectiveSpoken.trim(),
-    });
-    setJustSaved(true);
-    onCloseEditor?.();
+    };
+    if (reminder.isNew && onSaveNew) {
+      onSaveNew(payload);
+    } else {
+      onUpdate(reminder.id, payload);
+      setJustSaved(true);
+      onCloseEditor?.();
+    }
   };
 
   const applyQuickDue = (type) => {
@@ -202,7 +208,9 @@ export function ReminderInspector({
       <div className="inspector-toolbar">
         <div className="inspector-toolbar__left">
           <span className={`status-pill status-pill--${reminder.status}`}>
-            {reminder.status === "done"
+            {reminder.isNew
+              ? "New Draft"
+              : reminder.status === "done"
               ? "Completed"
               : reminder.status === "snoozed"
               ? "Snoozed"
@@ -213,22 +221,24 @@ export function ReminderInspector({
 
         <div className="inspector-toolbar__actions">
           <button
-            type="submit"
-            form="reminder-inspector-form"
+            type="button"
             className="btn-primary"
-            disabled={!draft.title.trim() || !draft.dueAt}
+            disabled={!draft.dueAt}
+            onClick={handleSave}
           >
             <span>{justSaved ? "Saved" : "Save Reminder"}</span>
           </button>
 
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => onToggleDone(reminder.id)}
-          >
-            <CheckCircle2 size={15} />
-            <span>{isDone ? "Reopen" : "Complete"}</span>
-          </button>
+          {!reminder.isNew && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onToggleDone(reminder.id)}
+            >
+              <CheckCircle2 size={15} />
+              <span>{isDone ? "Reopen" : "Complete"}</span>
+            </button>
+          )}
 
           <button
             type="button"

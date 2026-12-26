@@ -11,18 +11,16 @@ import {
   X,
 } from "lucide-react";
 import { formatRepeatLabel } from "../utils/reminderMessageEngine";
+import { formatClockTime, useTimeFormat } from "../utils/timeFormat";
 
-function formatDueLabel(dueAt) {
+function formatDueLabel(dueAt, timeFormat) {
   if (!dueAt) return "No schedule";
   const target = new Date(dueAt);
   if (Number.isNaN(target.getTime())) return "No schedule";
   const now = new Date();
   const isToday = target.toDateString() === now.toDateString();
 
-  const timeStr = target.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const timeStr = formatClockTime(target, timeFormat, { padHour: true });
 
   if (isToday) return `Today, ${timeStr}`;
 
@@ -38,14 +36,11 @@ function formatDueLabel(dueAt) {
   );
 }
 
-function formatHistoryTime(epochMs) {
+function formatHistoryTime(epochMs, timeFormat) {
   if (!epochMs) return "";
   const d = new Date(epochMs);
   const now = new Date();
-  const timeStr = d.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const timeStr = formatClockTime(d, timeFormat, { padHour: true });
   if (d.toDateString() === now.toDateString()) return `Today, ${timeStr}`;
   return `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${timeStr}`;
 }

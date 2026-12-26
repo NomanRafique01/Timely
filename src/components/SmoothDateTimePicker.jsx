@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Calendar as CalendarIcon, Clock } from "lucide-react";
+import { formatClockTime, useTimeFormat } from "../utils/timeFormat";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTH_NAMES = [
@@ -28,17 +29,13 @@ function parseDueAt(value) {
   return d;
 }
 
-function formatDisplayValue(value) {
+function formatDisplayValue(value, timeFormat) {
   const d = parseDueAt(value);
   if (!d) return "Select date & time...";
   const month = pad2(d.getMonth() + 1);
   const day = pad2(d.getDate());
   const year = d.getFullYear();
-  const h = d.getHours();
-  const m = pad2(d.getMinutes());
-  const period = h >= 12 ? "PM" : "AM";
-  const h12 = pad2(h % 12 === 0 ? 12 : h % 12);
-  return `${month}/${day}/${year} ${h12}:${m} ${period}`;
+  return `${month}/${day}/${year} ${formatClockTime(d, timeFormat, { padHour: true })}`;
 }
 
 function buildMonthCells(year, month) {
@@ -52,6 +49,7 @@ function buildMonthCells(year, month) {
 
 export function SmoothDateTimePicker({ id, value, onChange }) {
   const [open, setOpen] = useState(false);
+  const [timeFormat] = useTimeFormat();
   const wrapRef = useRef(null);
   const scrollContainerRef = useRef(null);
   const selectedMonthRef = useRef(null);
@@ -184,7 +182,7 @@ export function SmoothDateTimePicker({ id, value, onChange }) {
         aria-haspopup="dialog"
         aria-expanded={open}
       >
-        <span>{formatDisplayValue(value)}</span>
+        <span>{formatDisplayValue(value, timeFormat)}</span>
         <CalendarIcon size={15} className="smooth-dt-trigger__icon" />
       </button>
 
@@ -276,18 +274,33 @@ export function SmoothDateTimePicker({ id, value, onChange }) {
 
             <div className="smooth-dt-time-columns">
               <div className="smooth-dt-time-list" aria-label="Hour">
-                {[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((h) => (
-                  <button
-                    key={h}
-                    type="button"
-                    className={`smooth-dt-time-opt tabular-nums ${
-                      hour12 === h ? "is-selected" : ""
-                    }`}
-                    onClick={() => handleSelectHour12(h)}
-                  >
-                    {pad2(h)}
-                  </button>
-                ))}
+                {timeFormat === "24h"
+                  ? Array.from({ length: 24 }, (_, h) => h).map((h) => (
+                      <button
+                        key={h}
+                        type="button"
+                        className={`smooth-dt-time-opt tabular-nums ${
+                          hours24 === h ? "is-selected" : ""
+                        }`}
+                        onClick={() =>
+                          emitDate(selectedYear, selectedMonth, selectedDay, h, minutes)
+                        }
+                      >
+                        {pad2(h)}
+                      </button>
+                    ))
+                  : [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((h) => (
+                      <button
+                        key={h}
+                        type="button"
+                        className={`smooth-dt-time-opt tabular-nums ${
+                          hour12 === h ? "is-selected" : ""
+                        }`}
+                        onClick={() => handleSelectHour12(h)}
+                      >
+                        {pad2(h)}
+                      </button>
+                    ))}
               </div>
 
               <div className="smooth-dt-time-list" aria-label="Minute">
@@ -305,22 +318,24 @@ export function SmoothDateTimePicker({ id, value, onChange }) {
                 ))}
               </div>
 
-              <div className="smooth-dt-period-col" aria-label="AM or PM">
-                <button
-                  type="button"
-                  className={`smooth-dt-time-opt ${!isPM ? "is-selected" : ""}`}
-                  onClick={() => handleTogglePeriod(false)}
-                >
-                  AM
-                </button>
-                <button
-                  type="button"
-                  className={`smooth-dt-time-opt ${isPM ? "is-selected" : ""}`}
-                  onClick={() => handleTogglePeriod(true)}
-                >
-                  PM
-                </button>
-              </div>
+              {timeFormat !== "24h" && (
+                <div className="smooth-dt-period-col" aria-label="AM or PM">
+                  <button
+                    type="button"
+                    className={`smooth-dt-time-opt ${!isPM ? "is-selected" : ""}`}
+                    onClick={() => handleTogglePeriod(false)}
+                  >
+                    AM
+                  </button>
+                  <button
+                    type="button"
+                    className={`smooth-dt-time-opt ${isPM ? "is-selected" : ""}`}
+                    onClick={() => handleTogglePeriod(true)}
+                  >
+                    PM
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
