@@ -273,6 +273,18 @@ export function PrayerSection({
     onScheduleAllPrayers(items);
   };
 
+  const allEnabled =
+    armedCount === tradition.prayers.length && tradition.prayers.length > 0;
+
+  const handleDisableAll = () => {
+    for (const prayer of tradition.prayers) {
+      const prayerKey = `${tradition.id}:${prayer.id}`;
+      if (activeReminderMap.has(prayerKey)) {
+        onRemovePrayerReminder(prayerKey);
+      }
+    }
+  };
+
   const handleResetDefaults = () => {
     const resetTradition = {};
     for (const prayer of tradition.prayers) {
@@ -320,9 +332,6 @@ export function PrayerSection({
 
           {nextPrayerInfo && (
             <div className="prayer-next-readout" aria-label="Next prayer">
-              <span className="prayer-next-readout__label">
-                Next · {tradition.name}
-              </span>
               <div className="prayer-next-readout__value tabular-nums">
                 <strong>{nextPrayerInfo.prayer.name}</strong>
                 <span>{nextPrayerInfo.time}</span>
@@ -388,11 +397,22 @@ export function PrayerSection({
             </button>
             <button
               type="button"
-              className="btn-primary prayer-action-btn"
-              onClick={handleScheduleAll}
+              className={`${
+                allEnabled ? "btn-secondary" : "btn-primary"
+              } prayer-action-btn`}
+              onClick={allEnabled ? handleDisableAll : handleScheduleAll}
             >
-              <Check size={14} strokeWidth={2.2} />
-              <span>Enable All ({tradition.prayers.length})</span>
+              {allEnabled ? (
+                <>
+                  <BellOff size={14} strokeWidth={2.2} />
+                  <span>Disable All ({tradition.prayers.length})</span>
+                </>
+              ) : (
+                <>
+                  <Check size={14} strokeWidth={2.2} />
+                  <span>Enable All ({tradition.prayers.length})</span>
+                </>
+              )}
             </button>
           </div>
         </div>
