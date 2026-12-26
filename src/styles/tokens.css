@@ -21,11 +21,11 @@
   --border-subtle: #e4e4e7;        /* Zinc-200 pane & row separation */
   --border-strong: #d4d4d8;        /* Zinc-300 inputs & active controls */
 
-  /* ---- Accent (Solid Charcoal Primary + Crisp Focus Signal) ---- */
+  /* ---- Accent (Solid Charcoal Primary + Crisp Neutral Signal) ---- */
   --accent-primary: #18181b;       /* Solid charcoal primary action */
   --accent-primary-hover: #27272a; /* Zinc-800 hover state */
-  --accent-signal: #2563eb;        /* Crisp focus ring & high-priority dot */
-  --accent-signal-soft: #eff6ff;   /* Subtle focus tint */
+  --accent-signal: #18181b;        /* Crisp focus ring & high-priority dot */
+  --accent-signal-soft: #f4f4f5;   /* Subtle neutral tint */
 
   /* ---- Semantic Status (Neutralized — No Yellow/Ocean Wash) ---- */
   --status-due: #3f3f46;
@@ -45,20 +45,20 @@
   --space-md: clamp(1.25rem, 1.1rem + 0.6vw, 1.75rem);
   --space-lg: clamp(1.75rem, 1.5rem + 1vw, 2.5rem);
 
-  /* ---- Typography ---- */
+  /* ---- Typography (Accessible Fluid Scale for All Ages & Screens) ---- */
   --font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
 
-  --text-xs: clamp(0.75rem, 0.72rem + 0.12vw, 0.8125rem);
-  --text-sm: clamp(0.8125rem, 0.78rem + 0.15vw, 0.875rem);
-  --text-base: clamp(0.9rem, 0.86rem + 0.18vw, 0.96875rem);
-  --text-lg: clamp(1.05rem, 0.98rem + 0.3vw, 1.25rem);
-  --text-xl: clamp(1.25rem, 1.12rem + 0.5vw, 1.625rem);
+  --text-xs: clamp(0.8125rem, 0.78rem + 0.18vw, 0.9rem);
+  --text-sm: clamp(0.875rem, 0.84rem + 0.22vw, 0.98rem);
+  --text-base: clamp(0.96875rem, 0.92rem + 0.25vw, 1.08rem);
+  --text-lg: clamp(1.125rem, 1.04rem + 0.38vw, 1.375rem);
+  --text-xl: clamp(1.375rem, 1.22rem + 0.6vw, 1.75rem);
 
   /* ---- Geometry & Elevation ---- */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
   --shadow-float: 0 4px 16px rgba(24, 24, 27, 0.08);
 
   /* ---- Motion ---- */
@@ -67,8 +67,8 @@
   --duration-normal: 180ms;
 
   /* ---- Workstation Layout Bounds ---- */
-  --rail-width: 224px;
-  --rail-collapsed-width: 60px;
-  --list-pane-width: clamp(320px, 34vw, 420px);
-  --app-max-width: 1600px;
+  --rail-width: clamp(228px, 17vw, 268px);
+  --rail-collapsed-width: 68px;
+  --list-pane-width: clamp(340px, 34vw, 460px);
+  --app-max-width: 1680px;
 }
