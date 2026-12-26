@@ -9,6 +9,8 @@
 - [Why Timely](#why-timely)
 - [Screenshots](#screenshots)
 - [Features](#features)
+- [How the Desktop Agent Works](#how-the-desktop-agent-works)
+- [Custom Settings &amp; Controls](#custom-settings--controls)
 - [Download](#download)
 - [Installation](#installation)
 - [Global Hotkeys](#global-hotkeys)
@@ -87,6 +89,22 @@ Cloud reminder apps lock your personal routines behind accounts, background brow
 - **Prayer Schedule** — configure daily prayer times across traditions with one-click Enable All / Disable All sync
 - **Hydration Tracker** — customizable water intake intervals with local reminders
 - **To-Do List & Custom Categories** — organize tasks and reminders with custom tags, snooze controls, and history logs
+
+## How the Desktop Agent Works
+
+Timely's desktop agent runs as a lightweight, click-through overlay that appears only when a reminder fires — even if you closed the main window to the system tray:
+
+1. **Zero-CPU Event-Driven Trigger** — A single Rust `Condvar` background thread (`scheduler.rs`) sleeps until the exact timestamp of your next due reminder in `timely.db`, using 0% CPU while idle.
+2. **Transparent Click-Through Overlay** — When a reminder becomes due, Timely wakes its frameless, transparent, always-on-top `agent-overlay` window along the bottom of your active monitor with cursor pass-through enabled, so it never steals focus or blocks your clicks.
+3. **Walk-In, Spoken Briefing & Auto-Dismiss** — Once sprite frames are ready, the agent walks in with synthesized footstep audio, turns toward you, keys his tactical headset with a radio squelch cue, and delivers your reminder via Web Speech API with word-synced captions before walking off-screen and hiding the overlay again.
+
+## Custom Settings & Controls
+
+- **Custom Repeat Cadence** — Choose `Once`, `Daily`, `Weekdays (Mon–Fri)`, `Weekly`, or **Custom Repeat** by **Interval** (every *N* minutes, hours, days, weeks, or months) or **Specific Days** (`Sun`–`Sat`).
+- **Auto or Custom Agent Message** — Use automatic priority-aware briefings or switch to **Custom** mode with template placeholders (`{title}`, `{time}`, `{tag}`, `{notes}`) to customize what the agent says aloud.
+- **Custom Categories** — Filter and organize reminders with built-in tags (`General`, `Work`, `Faith`, `Health`, `Admin`) or create and delete your own custom categories from the sidebar or inspector.
+- **Hydration & Prayer Preferences** — Set your daily water goal, reminder interval, and active hours window (`Active From` / `Active Until`), or configure daily prayer times across traditions (`Islam`, `Christianity`, `Judaism`, `Hinduism`) with per-prayer `Notify` offsets and one-click `Enable All`.
+- **Clock & Background Mode** — Toggle `12H` / `24H` time display on the dashboard; closing the main window keeps Timely running quietly in the Windows system tray.
 
 ## Download
 
