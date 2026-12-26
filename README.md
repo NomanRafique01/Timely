@@ -35,6 +35,7 @@
 
 - [Why Timely](#why-timely)
 - [Download](#download)
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Installation](#installation)
 - [Global Hotkeys](#global-hotkeys)
@@ -80,6 +81,41 @@ Cloud reminder apps lock your personal routines behind accounts, background brow
 </p>
 
 The current pre-release is available on the [releases page](https://github.com/NomanRafique01/Timely/releases/tag/v_0.1.0). The Windows setup installer (`Timely_0.1.0_x64-setup.exe`, ~7.9 MB) installs at the current-user level with no administrator prompt required.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/01-dashboard.png" alt="Timely Dashboard &amp; Desktop Agent" width="100%"/><br/>
+      <strong>Dashboard &amp; Desktop Agent</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/02-all-reminders.png" alt="All Reminders &amp; Reminder Setter" width="100%"/><br/>
+      <strong>All Reminders &amp; Inspector</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/03-water-reminder.png" alt="Water Reminder &amp; Hydration Tracker" width="100%"/><br/>
+      <strong>Water Reminder</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/04-prayer-schedule.png" alt="Prayer Schedule" width="100%"/><br/>
+      <strong>Prayer Schedule</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/05-upcoming-calendar.png" alt="Upcoming Calendar" width="100%"/><br/>
+      <strong>Upcoming Calendar</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/06-about.png" alt="About Timely" width="100%"/><br/>
+      <strong>About &amp; Capabilities</strong>
+    </td>
+  </tr>
+</table>
 
 ## Features
 
