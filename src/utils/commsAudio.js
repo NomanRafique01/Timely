@@ -36,12 +36,7 @@ class CommsAudioEngine {
     this.speakDelayTimer = null;
     this.activeUtterance = null;
     this.cachedVoice = null;
-
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.addEventListener?.("voiceschanged", () => {
-        this.cachedVoice = null;
-      });
-    }
+    this._voicesBound = false;
   }
 
   _ensureContext() {
@@ -84,17 +79,30 @@ class CommsAudioEngine {
     }
   }
 
-  suspend() {
+  close() {
     this.stopSpeaking();
-    if (this.ctx && this.ctx.state === "running") {
-      this.ctx.suspend().catch(() => {});
+    if (this.ctx) {
+      this.ctx.close().catch(() => {});
+      this.ctx = null;
+      this.masterGain = null;
+      this.noiseBuffer = null;
     }
+  }
+
+  suspend() {
+    this.close();
   }
 
   _pickAgentVoice() {
     if (this.cachedVoice) return this.cachedVoice;
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
       return null;
+    }
+    if (!this._voicesBound) {
+      this._voicesBound = true;
+      window.speechSynthesis.addEventListener?.("voiceschanged", () => {
+        this.cachedVoice = null;
+      });
     }
     const voices = window.speechSynthesis.getVoices();
     if (!voices || voices.length === 0) return null;

@@ -3,12 +3,10 @@
  * Produces crisp, natural, time-aware spoken alerts for every reminder.
  */
 
+import { formatClockTime } from "./timeFormat";
+
 export function formatTime12hFromDate(date) {
-  const h = date.getHours();
-  const m = date.getMinutes();
-  const suffix = h >= 12 ? "PM" : "AM";
-  const hour12 = h % 12 === 0 ? 12 : h % 12;
-  return `${hour12}:${String(m).padStart(2, "0")} ${suffix}`;
+  return formatClockTime(date);
 }
 
 export function formatDueTime12h(dueAt) {

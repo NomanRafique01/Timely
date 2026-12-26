@@ -64,10 +64,18 @@ class BootAudioEngine {
     }
   }
 
-  suspend() {
-    if (this.ctx && this.ctx.state === "running") {
-      this.ctx.suspend().catch(() => {});
+  close() {
+    if (this.ctx) {
+      this.ctx.close().catch(() => {});
+      this.ctx = null;
+      this.masterGain = null;
+      this.compressor = null;
+      this.noiseBuffer = null;
     }
+  }
+
+  suspend() {
+    this.close();
   }
 
   /**
