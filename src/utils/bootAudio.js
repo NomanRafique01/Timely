@@ -64,6 +64,12 @@ class BootAudioEngine {
     }
   }
 
+  suspend() {
+    if (this.ctx && this.ctx.state === "running") {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
   /**
    * Triggers a crisp floor impact (used for both heel strike and boot-tip tap).
    */

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  CalendarClock,
+  CalendarDays,
   Check,
   Clock,
+  Compass,
+  Droplets,
+  ListTodo,
   Play,
   Plus,
-  Radio,
 } from "lucide-react";
 import { AgentSilo } from "./AgentSilo";
 
@@ -86,15 +88,12 @@ function formatDueShort(iso) {
 }
 
 export function DashboardHero({
-  reminders,
   summary,
   counts,
-  agentMessage,
+  waterState,
   onCreate,
   onQuickPreset,
   onSelectView,
-  onOpenReminder,
-  onToggleDone,
   onTriggerAgent,
 }) {
   const [now, setNow] = useState(() => new Date());
@@ -104,18 +103,6 @@ export function DashboardHero({
     const id = setInterval(() => setNow(new Date()), 60000);
     return () => clearInterval(id);
   }, []);
-
-  const upNext = useMemo(() => {
-    return reminders
-      .filter((r) => r.status !== "done")
-      .slice()
-      .sort((a, b) => {
-        const ta = a.dueAt ? new Date(a.dueAt).getTime() : Infinity;
-        const tb = b.dueAt ? new Date(b.dueAt).getTime() : Infinity;
-        return ta - tb;
-      })
-      .slice(0, 5);
-  }, [reminders]);
 
   const dateStamp = now
     .toLocaleDateString([], {
@@ -131,10 +118,24 @@ export function DashboardHero({
 
   const { greeting, phase } = getTimePhase(now);
 
+  const todoStats = useMemo(() => {
+    try {
+      const raw = localStorage.getItem("timely.todos.v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const active = parsed.filter((t) => !t.done).length;
+          return { active, total: parsed.length };
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { active: 0, total: 0 };
+  }, [counts.all]);
+
   const statusLine =
-    summary.overdue > 0
-      ? `${summary.overdue} overdue and ${summary.dueToday} due today. Review priority items below.`
-      : summary.dueToday > 0
+    summary.dueToday > 0
       ? `${summary.dueToday} ${
           summary.dueToday === 1 ? "reminder" : "reminders"
         } scheduled for today. Systems nominal.`
@@ -185,7 +186,11 @@ export function DashboardHero({
             <p className="hero-banner__subtitle">{statusLine}</p>
 
             <div className="hero-banner__actions">
-              <button type="button" className="btn-primary" onClick={onCreate}>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => onCreate?.()}
+              >
                 <Plus size={15} strokeWidth={2.2} />
                 <span>New Reminder</span>
               </button>
@@ -199,10 +204,10 @@ export function DashboardHero({
               <button
                 type="button"
                 className="btn-secondary hero-banner__btn"
-                onClick={onTriggerAgent}
+                onClick={() => onTriggerAgent?.()}
               >
                 <Play size={12} strokeWidth={2.2} />
-                <span>Deploy Agent</span>
+                <span>Summon Agent</span>
               </button>
             </div>
           </div>
@@ -218,23 +223,93 @@ export function DashboardHero({
             </div>
             <div className="hero-banner__telemetry tabular-nums">
               <span>Next: {summary.nextLabel}</span>
-              {summary.overdue > 0 && (
-                <span className="hero-banner__overdue">
-                  {summary.overdue} overdue
-                </span>
-              )}
             </div>
           </div>
         </div>
       </section>
 
-      {/* Lower Split: Silo Bay on Bottom-Left + Quick Protocols, Queue & Briefing on Right */}
+      {/* Lower Split: Silo Bay on Left + Dynamic Section Cards & Quick Protocols on Right */}
       <div className="dashboard-lower">
         <div className="dashboard-silo-bay">
           <AgentSilo />
         </div>
 
         <div className="dashboard-right">
+          {/* Dynamic Section Overview Cards */}
+          <section className="hero-sections-grid" aria-label="Sections overview">
+            <button
+              type="button"
+              className="section-card"
+              onClick={() => onSelectView("todo")}
+            >
+              <div className="section-card__top">
+                <ListTodo size={16} strokeWidth={2} />
+                <span className="section-card__value tabular-nums">
+                  {todoStats.active}
+                </span>
+              </div>
+              <div className="section-card__title">To-Do List</div>
+              <div className="section-card__meta">
+                {todoStats.total === 0
+                  ? "No tasks yet"
+                  : `${todoStats.active} active · ${todoStats.total} total`}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="section-card"
+              onClick={() => onSelectView("water")}
+            >
+              <div className="section-card__top">
+                <Droplets size={16} strokeWidth={2} />
+                <span className="section-card__value tabular-nums">
+                  {waterState?.count ?? 0}/{waterState?.goal ?? 8}
+                </span>
+              </div>
+              <div className="section-card__title">Water</div>
+              <div className="section-card__meta">
+                {waterState?.enabled ? "Alerts active" : "Glasses today"}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="section-card"
+              onClick={() => onSelectView("prayers")}
+            >
+              <div className="section-card__top">
+                <Compass size={16} strokeWidth={2} />
+                <span className="section-card__value tabular-nums">
+                  {counts.prayers ?? 0}
+                </span>
+              </div>
+              <div className="section-card__title">Prayers</div>
+              <div className="section-card__meta">
+                {(counts.prayers ?? 0) > 0
+                  ? "Schedules active"
+                  : "Configure times"}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="section-card"
+              onClick={() => onSelectView("upcoming")}
+            >
+              <div className="section-card__top">
+                <CalendarDays size={16} strokeWidth={2} />
+                <span className="section-card__value tabular-nums">
+                  {counts.upcoming}
+                </span>
+              </div>
+              <div className="section-card__title">Upcoming</div>
+              <div className="section-card__meta">
+                {counts.upcoming === 1 ? "1 scheduled" : `${counts.upcoming} scheduled`}
+              </div>
+            </button>
+          </section>
+
           {/* Quick Schedule Cards */}
           <section className="hero-protocols" aria-label="Quick protocols">
             <div className="hero-protocols__header">
@@ -287,83 +362,43 @@ export function DashboardHero({
             </div>
           </section>
 
-          <section className="hero-queue" aria-label="Up next">
-            <div className="hero-queue__header">
-              <div className="hero-queue__title-wrap">
-                <CalendarClock size={14} strokeWidth={2} />
-                <h2 className="hero-queue__title">Up Next</h2>
-              </div>
-              <button
-                type="button"
-                className="hero-queue__link"
-                onClick={() => onSelectView("all")}
-              >
-                View all ({counts.all})
-              </button>
+          {/* Lightweight Architectural Schematic Pad filling remaining space */}
+          <div className="hero-schematic-pad" aria-hidden="true">
+            <svg
+              className="hero-schematic-pad__svg"
+              viewBox="0 0 800 180"
+              preserveAspectRatio="xMidYMid slice"
+            >
+              <path
+                d="M 0 130 L 140 130 L 185 85 L 360 85 L 405 130 L 800 130"
+                className="hero-sch__line"
+              />
+              <path
+                d="M 40 155 L 155 155 L 200 110 L 345 110 L 390 155 L 660 155 L 705 110 L 800 110"
+                className="hero-sch__line hero-sch__line--faint"
+              />
+              <path
+                d="M 240 0 L 240 48 L 275 85"
+                className="hero-sch__line hero-sch__line--dashed"
+              />
+              <path
+                d="M 540 180 L 540 148 L 570 130"
+                className="hero-sch__line hero-sch__line--dashed"
+              />
+              <circle cx="185" cy="85" r="2.5" className="hero-sch__node" />
+              <circle cx="360" cy="85" r="2.5" className="hero-sch__node" />
+              <circle cx="275" cy="85" r="2" className="hero-sch__node" />
+              <circle cx="570" cy="130" r="2.5" className="hero-sch__node" />
+              <circle cx="705" cy="110" r="2" className="hero-sch__node" />
+            </svg>
+
+            <div className="hero-schematic-pad__meta tabular-nums">
+              <span>{phase}</span>
+              <span className="hero-schematic-pad__dot" />
+              <span>{counts.all} ACTIVE</span>
+              <span className="hero-schematic-pad__dot" />
+              <span>{counts.done} COMPLETED</span>
             </div>
-
-            {upNext.length === 0 ? (
-              <div className="hero-queue__empty">
-                No active reminders. Press <kbd>N</kbd> or click{" "}
-                <strong>New Reminder</strong> to schedule one.
-              </div>
-            ) : (
-              <ul className="hero-queue__list">
-                {upNext.map((item) => {
-                  const isOverdue =
-                    item.dueAt && new Date(item.dueAt).getTime() < Date.now();
-                  return (
-                    <li key={item.id} className="hero-queue__item">
-                      <button
-                        type="button"
-                        className="hero-queue__check"
-                        onClick={() => onToggleDone(item.id)}
-                        aria-label={`Mark "${item.title}" done`}
-                        title="Mark done"
-                      >
-                        <Check size={11} strokeWidth={2.5} />
-                      </button>
-
-                      <button
-                        type="button"
-                        className="hero-queue__main"
-                        onClick={() => onOpenReminder(item.id)}
-                      >
-                        <span className="hero-queue__name">
-                          {item.priority === "high" && (
-                            <span
-                              className="hero-queue__prio"
-                              aria-label="High priority"
-                            />
-                          )}
-                          <span>{item.title}</span>
-                        </span>
-                        <span className="hero-queue__meta">
-                          {item.tag && (
-                            <span className="hero-queue__tag">#{item.tag}</span>
-                          )}
-                          <span
-                            className={`hero-queue__due tabular-nums ${
-                              isOverdue ? "is-overdue" : ""
-                            }`}
-                          >
-                            {formatDueShort(item.dueAt)}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          <div className="hero-briefing">
-            <div className="hero-briefing__label">
-              <Radio size={13} strokeWidth={2} />
-              <span>ACTIVE BRIEFING</span>
-            </div>
-            <p className="hero-briefing__text">{agentMessage}</p>
           </div>
         </div>
       </div>

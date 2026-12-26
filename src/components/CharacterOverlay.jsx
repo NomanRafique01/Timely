@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Application, Assets, Graphics, Sprite } from "pixi.js";
 import { bootAudio } from "../utils/bootAudio";
 import { commsAudio } from "../utils/commsAudio";
@@ -144,8 +145,9 @@ export function CharacterOverlay({
         resizeTo: window,
         backgroundAlpha: 0,
         antialias: false,
-        resolution: Math.min(window.devicePixelRatio || 1, 1.5),
-        autoDensity: true,
+        resolution: 1,
+        autoDensity: false,
+        preference: "webgl",
         powerPreference: "low-power",
         autoStart: false,
       });
@@ -155,8 +157,9 @@ export function CharacterOverlay({
         return null;
       }
 
+      app.ticker.maxFPS = 30;
       app.ticker.stop();
-      app.canvas.style.display = "block";
+      app.canvas.style.display = "none";
       app.canvas.style.width = "100%";
       app.canvas.style.height = "100%";
       app.canvas.style.pointerEvents = "none";
@@ -636,8 +639,11 @@ export function CharacterOverlay({
       };
 
       st.tickerFn = onTick;
+      app.canvas.style.display = "block";
+      app.render();
       app.ticker.add(onTick);
       app.ticker.start();
+      invoke("show_agent_overlay").catch(() => {});
       } catch (err) {
         console.error("CharacterOverlay failed:", err);
         if (!cancelled) {
@@ -658,6 +664,9 @@ export function CharacterOverlay({
         st.app.ticker.remove(st.tickerFn);
         st.app.ticker.stop();
         st.tickerFn = null;
+      }
+      if (st.app?.canvas) {
+        st.app.canvas.style.display = "none";
       }
       setBubble((prev) => (prev.visible ? { ...prev, visible: false } : prev));
     };

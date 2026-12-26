@@ -15,6 +15,14 @@ import { DashboardHero } from "./components/DashboardHero";
 import { PrayerSection } from "./components/PrayerSection";
 import { StatusArchiveView } from "./components/StatusArchiveView";
 import { UpcomingCalendarView } from "./components/UpcomingCalendarView";
+import { TodayView } from "./components/TodayView";
+import { TodoSection, loadActiveTodoCount } from "./components/TodoSection";
+import {
+  WaterSection,
+  WATER_STORAGE_KEY,
+  buildWaterAlertMessage,
+  loadInitialWaterState,
+} from "./components/WaterSection";
 import { bootAudio } from "./utils/bootAudio";
 import { commsAudio } from "./utils/commsAudio";
 import {
@@ -88,6 +96,8 @@ function AgentOverlayWindow() {
   }, []);
 
   const handleComplete = () => {
+    bootAudio.suspend();
+    commsAudio.suspend();
     setState((prev) => ({ ...prev, playing: false }));
     invoke("hide_agent_overlay").catch(() => {});
   };
@@ -95,11 +105,17 @@ function AgentOverlayWindow() {
   useEffect(() => {
     if (!state.playing) return;
     const guardId = window.setTimeout(() => {
+      bootAudio.suspend();
+      commsAudio.suspend();
       setState((prev) => ({ ...prev, playing: false }));
       invoke("hide_agent_overlay").catch(() => {});
     }, 25000);
     return () => window.clearTimeout(guardId);
   }, [state.playing, state.runId]);
+
+  if (!state.playing) {
+    return null;
+  }
 
   return (
     <Suspense fallback={null}>
@@ -143,12 +159,26 @@ function MainApp() {
     scheduleAllPrayers,
   } = useReminders();
 
-  const [activeView, setActiveView] = useState("all");
+  const [activeView, setActiveView] = useState("dashboard");
   const [activeTag, setActiveTag] = useState(null);
+  const [customCategories, setCustomCategories] = useState(() => {
+    try {
+      const saved = localStorage.getItem("timely.customCategories.v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return [];
+  });
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState(() => reminders[0]?.id ?? null);
   const [recentlyCompletedIds, setRecentlyCompletedIds] = useState(() => new Set());
+  const [todoCount, setTodoCount] = useState(loadActiveTodoCount);
+  const [waterState, setWaterState] = useState(loadInitialWaterState);
   const [agentPlaying, setAgentPlaying] = useState(false);
   const [agentRunId, setAgentRunId] = useState(0);
   const [characterScale, setCharacterScale] = useState(1.25);
@@ -171,6 +201,7 @@ function MainApp() {
   const searchInputRef = useRef(null);
 
   useEffect(() => {
+    invoke("show_main_window").catch(() => {});
     invoke("get_app_info")
       .then((info) => {
         if (info?.name) setAppInfo(info);
@@ -184,6 +215,7 @@ function MainApp() {
     const todayStr = new Date().toDateString();
     return {
       all: reminders.filter((r) => r.status !== "done").length,
+      todo: todoCount,
       today: reminders.filter(
         (r) =>
           r.status !== "done" &&
@@ -200,7 +232,7 @@ function MainApp() {
       done: reminders.filter((r) => r.status === "done").length,
       prayers: reminders.filter((r) => r.prayerKey && r.status !== "done").length,
     };
-  }, [reminders]);
+  }, [reminders, todoCount]);
 
   const summary = useMemo(() => {
     const active = reminders.filter((r) => r.status !== "done");
@@ -216,8 +248,43 @@ function MainApp() {
     };
   }, [reminders, counts.today]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        "timely.customCategories.v1",
+        JSON.stringify(customCategories)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [customCategories]);
+
+  const addCustomCategory = (name) => {
+    const clean = (name || "").trim();
+    if (!clean) return null;
+    setCustomCategories((prev) => {
+      if (prev.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+        return prev;
+      }
+      return [...prev, clean];
+    });
+    return clean;
+  };
+
+  const deleteCustomCategory = (name) => {
+    setCustomCategories((prev) =>
+      prev.filter((c) => c.toLowerCase() !== name.toLowerCase())
+    );
+    if (activeTag && activeTag.toLowerCase() === name.toLowerCase()) {
+      setActiveTag(null);
+    }
+  };
+
   const tags = useMemo(() => {
     const map = new Map();
+    for (const cat of customCategories) {
+      map.set(cat, 0);
+    }
     for (const r of reminders) {
       if (r.status === "done" || !r.tag) continue;
       map.set(r.tag, (map.get(r.tag) ?? 0) + 1);
@@ -225,7 +292,49 @@ function MainApp() {
     return Array.from(map.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count);
-  }, [reminders]);
+  }, [reminders, customCategories]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WATER_STORAGE_KEY, JSON.stringify(waterState));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [waterState]);
+
+  const updateWaterState = (patch) => {
+    setWaterState((prev) => ({ ...prev, ...patch }));
+  };
+
+  useEffect(() => {
+    if (!waterState.enabled) return;
+    const checkWaterReminder = () => {
+      const now = new Date();
+      const [startH, startM] = (waterState.startTime || "08:00").split(":").map(Number);
+      const [endH, endM] = (waterState.endTime || "22:00").split(":").map(Number);
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      const startMins = (Number.isFinite(startH) ? startH : 8) * 60 + (Number.isFinite(startM) ? startM : 0);
+      const endMins = (Number.isFinite(endH) ? endH : 22) * 60 + (Number.isFinite(endM) ? endM : 0);
+      if (nowMins < startMins || nowMins > endMins) return;
+
+      const intervalMs = Math.max(5, waterState.intervalMinutes || 60) * 60 * 1000;
+      const last = waterState.lastTriggeredAt || 0;
+      if (Date.now() - last >= intervalMs) {
+        const spoken = buildWaterAlertMessage(waterState, now);
+        setWaterState((prev) => ({ ...prev, lastTriggeredAt: Date.now() }));
+        logHistory({
+          reminderId: "water-reminder",
+          title: "Water Reminder",
+          message: spoken,
+          kind: "triggered",
+        });
+        handleTriggerAgent(spoken);
+      }
+    };
+
+    const timer = window.setInterval(checkWaterReminder, 15000);
+    return () => window.clearInterval(timer);
+  }, [waterState]);
 
   useEffect(() => {
     setRecentlyCompletedIds(new Set());
@@ -314,8 +423,11 @@ function MainApp() {
   };
 
   const handleQuickPreset = (preset) => {
-    const dueMs = Date.now() + (preset.offsetMinutes ?? 60) * 60 * 1000;
-    const dueAt = new Date(dueMs).toISOString().slice(0, 16);
+    const d = new Date(Date.now() + (preset.offsetMinutes ?? 60) * 60 * 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    const dueAt = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(
+      d.getDate()
+    )}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
     const id = createReminder(preset.title);
     updateReminder(id, {
       tag: preset.tag || "General",
@@ -383,20 +495,24 @@ function MainApp() {
       typeof overrideMessage === "string" && overrideMessage.trim()
         ? overrideMessage.trim()
         : agentMessage;
-    setActiveAgentMessage(msg);
-    bootAudio.unlock();
-    commsAudio.unlock();
     invoke("summon_agent_overlay", {
       scale: characterScale,
       message: msg,
     }).catch(() => {
       // Fallback to in-app overlay when running in plain browser Vite preview
+      setActiveAgentMessage(msg);
+      bootAudio.unlock();
+      commsAudio.unlock();
       setAgentPlaying(true);
       setAgentRunId((n) => n + 1);
     });
   };
 
   useEffect(() => {
+    // Inside Tauri, the Rust Condvar scheduler handles due reminders even when closed to tray.
+    if (typeof window !== "undefined" && window.__TAURI_INTERNALS__) {
+      return undefined;
+    }
     const checkDueReminders = () => {
       const nowMs = Date.now();
       for (const r of reminders) {
@@ -431,7 +547,7 @@ function MainApp() {
     checkDueReminders();
     const timer = window.setInterval(checkDueReminders, 15000);
     return () => window.clearInterval(timer);
-  });
+  }, [reminders]);
 
   const handleAgentMessageChange = (e) => {
     const val = e.target.value;
@@ -452,27 +568,31 @@ function MainApp() {
         onSelectView={setActiveView}
         counts={counts}
         tags={tags}
+        customCategories={customCategories}
         activeTag={activeTag}
         onSelectTag={setActiveTag}
+        onAddCategory={addCustomCategory}
+        onDeleteCategory={deleteCustomCategory}
         onCreate={handleCreate}
       />
 
       <div className="main-column">
         {activeView === "dashboard" && !activeTag ? (
           <DashboardHero
-            reminders={reminders}
             summary={summary}
             counts={counts}
-            agentMessage={agentMessage}
+            waterState={waterState}
             onCreate={handleCreate}
             onQuickPreset={handleQuickPreset}
             onSelectView={setActiveView}
-            onOpenReminder={(id) => {
-              setSelectedId(id);
-              setActiveView("all");
-            }}
-            onToggleDone={toggleDone}
             onTriggerAgent={handleTriggerAgent}
+          />
+        ) : activeView === "todo" && !activeTag ? (
+          <TodoSection onActiveCountChange={setTodoCount} />
+        ) : activeView === "water" && !activeTag ? (
+          <WaterSection
+            waterState={waterState}
+            onUpdateWater={updateWaterState}
           />
         ) : activeView === "prayers" && !activeTag ? (
           <PrayerSection
@@ -480,6 +600,16 @@ function MainApp() {
             onUpsertPrayerReminder={upsertPrayerReminder}
             onRemovePrayerReminder={removePrayerReminder}
             onScheduleAllPrayers={scheduleAllPrayers}
+          />
+        ) : activeView === "today" && !activeTag ? (
+          <TodayView
+            reminders={filteredReminders}
+            onToggleDone={handleToggleDone}
+            onOpenReminder={(id) => {
+              setSelectedId(id);
+              setActiveView("all");
+            }}
+            onDelete={handleDelete}
           />
         ) : activeView === "upcoming" && !activeTag ? (
           <UpcomingCalendarView
@@ -523,6 +653,9 @@ function MainApp() {
             <ReminderInspector
               reminder={selectedReminder}
               hasReminders={filteredReminders.length > 0}
+              customCategories={customCategories}
+              onAddCategory={addCustomCategory}
+              onDeleteCategory={deleteCustomCategory}
               onCreate={handleCreate}
               onUpdate={updateReminder}
               onCloseEditor={() => setSelectedId(null)}
@@ -541,7 +674,11 @@ function MainApp() {
             runId={agentRunId}
             characterScale={characterScale}
             message={activeAgentMessage ?? agentMessage}
-            onComplete={() => setAgentPlaying(false)}
+            onComplete={() => {
+              bootAudio.suspend();
+              commsAudio.suspend();
+              setAgentPlaying(false);
+            }}
           />
         </Suspense>
       )}

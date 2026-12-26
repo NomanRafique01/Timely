@@ -84,6 +84,13 @@ class CommsAudioEngine {
     }
   }
 
+  suspend() {
+    this.stopSpeaking();
+    if (this.ctx && this.ctx.state === "running") {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
   _pickAgentVoice() {
     if (this.cachedVoice) return this.cachedVoice;
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
