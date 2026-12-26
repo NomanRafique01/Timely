@@ -10,10 +10,51 @@ import {
   Plus,
   BellPlus,
   MessageSquare,
+  X,
 } from "lucide-react";
-import { buildReminderSpokenMessage } from "../utils/reminderMessageEngine";
+import {
+  buildReminderSpokenMessage,
+  formatRepeatLabel,
+} from "../utils/reminderMessageEngine";
+import { SmoothDateTimePicker } from "./SmoothDateTimePicker";
 
 const QUICK_CATEGORIES = ["General", "Work", "Faith", "Health", "Admin"];
+const PRESET_REPEATS = new Set(["none", "daily", "weekdays", "weekly"]);
+const WEEKDAY_PILLS = [
+  { idx: 0, label: "Sun" },
+  { idx: 1, label: "Mon" },
+  { idx: 2, label: "Tue" },
+  { idx: 3, label: "Wed" },
+  { idx: 4, label: "Thu" },
+  { idx: 5, label: "Fri" },
+  { idx: 6, label: "Sat" },
+];
+
+function parseCustomRepeat(repeat) {
+  if (repeat && repeat.startsWith("days:")) {
+    const days = repeat
+      .slice(5)
+      .split(",")
+      .map((n) => parseInt(n, 10))
+      .filter((n) => n >= 0 && n <= 6);
+    return {
+      mode: "days",
+      count: 2,
+      unit: "days",
+      days: days.length > 0 ? days : [1, 3, 5],
+    };
+  }
+  if (repeat && repeat.startsWith("every:")) {
+    const [, rawCount, unit] = repeat.split(":");
+    return {
+      mode: "interval",
+      count: Math.max(1, parseInt(rawCount, 10) || 1),
+      unit: unit || "days",
+      days: [1, 3, 5],
+    };
+  }
+  return { mode: "interval", count: 2, unit: "days", days: [1, 3, 5] };
+}
 
 function toLocalDateTimeValue(date) {
   const pad = (n) => String(n).padStart(2, "0");
@@ -41,6 +82,9 @@ function buildDraft(reminder) {
 export function ReminderInspector({
   reminder,
   hasReminders = true,
+  customCategories = [],
+  onAddCategory,
+  onDeleteCategory,
   onCreate,
   onUpdate,
   onCloseEditor,
@@ -50,6 +94,7 @@ export function ReminderInspector({
 }) {
   const [draft, setDraft] = useState(() => buildDraft(reminder));
   const [justSaved, setJustSaved] = useState(false);
+  const [newCategoryInput, setNewCategoryInput] = useState("");
 
   useEffect(() => {
     setDraft(buildDraft(reminder));
@@ -168,6 +213,15 @@ export function ReminderInspector({
 
         <div className="inspector-toolbar__actions">
           <button
+            type="submit"
+            form="reminder-inspector-form"
+            className="btn-primary"
+            disabled={!draft.title.trim() || !draft.dueAt}
+          >
+            <span>{justSaved ? "Saved" : "Save Reminder"}</span>
+          </button>
+
+          <button
             type="button"
             className="btn-secondary"
             onClick={() => onToggleDone(reminder.id)}
@@ -188,7 +242,11 @@ export function ReminderInspector({
         </div>
       </div>
 
-      <form className="inspector-scroll" onSubmit={handleSave}>
+      <form
+        id="reminder-inspector-form"
+        className="inspector-scroll"
+        onSubmit={handleSave}
+      >
         <div className="inspector-form">
           <div className="field-group">
             <input
@@ -208,14 +266,12 @@ export function ReminderInspector({
                 <CalendarClock size={13} />
                 <span>Date &amp; Time</span>
               </label>
-              <input
+              <SmoothDateTimePicker
                 id="rem-due"
-                type="datetime-local"
-                className="field-input tabular-nums"
                 value={draft.dueAt}
-                onChange={(e) =>
+                onChange={(nextDue) =>
                   patchDraft({
-                    dueAt: e.target.value,
+                    dueAt: nextDue,
                     status: isDone ? "done" : "scheduled",
                   })
                 }
@@ -261,13 +317,26 @@ export function ReminderInspector({
                 <select
                   id="rem-repeat"
                   className="field-input"
-                  value={draft.repeat}
-                  onChange={(e) => patchDraft({ repeat: e.target.value })}
+                  value={
+                    PRESET_REPEATS.has(draft.repeat) ? draft.repeat : "custom"
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "custom") {
+                      const parsed = parseCustomRepeat(draft.repeat);
+                      patchDraft({
+                        repeat: `every:${parsed.count}:${parsed.unit}`,
+                      });
+                    } else {
+                      patchDraft({ repeat: val });
+                    }
+                  }}
                 >
                   <option value="none">Once (No repeat)</option>
                   <option value="daily">Daily</option>
                   <option value="weekdays">Weekdays (Mon–Fri)</option>
                   <option value="weekly">Weekly</option>
+                  <option value="custom">Custom Repeat...</option>
                 </select>
               </div>
 
@@ -300,6 +369,121 @@ export function ReminderInspector({
               </div>
             </div>
 
+            {!PRESET_REPEATS.has(draft.repeat) &&
+              (() => {
+                const custom = parseCustomRepeat(draft.repeat);
+                return (
+                  <div className="custom-subpanel" aria-label="Custom repeat">
+                    <div className="custom-subpanel__head">
+                      <span className="custom-subpanel__title">
+                        Custom Repeat
+                      </span>
+                      <div className="message-mode-toggle" role="group">
+                        <button
+                          type="button"
+                          className={`message-mode-toggle__btn ${
+                            custom.mode === "interval" ? "is-active" : ""
+                          }`}
+                          onClick={() =>
+                            patchDraft({
+                              repeat: `every:${custom.count}:${custom.unit}`,
+                            })
+                          }
+                        >
+                          Interval
+                        </button>
+                        <button
+                          type="button"
+                          className={`message-mode-toggle__btn ${
+                            custom.mode === "days" ? "is-active" : ""
+                          }`}
+                          onClick={() =>
+                            patchDraft({
+                              repeat: `days:${custom.days.join(",")}`,
+                            })
+                          }
+                        >
+                          Days
+                        </button>
+                      </div>
+                    </div>
+
+                    {custom.mode === "interval" ? (
+                      <div className="custom-repeat-row">
+                        <span className="custom-repeat-row__label">Every</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={365}
+                          className="field-input custom-repeat-row__num tabular-nums"
+                          value={custom.count}
+                          onChange={(e) => {
+                            const n = Math.max(
+                              1,
+                              parseInt(e.target.value, 10) || 1
+                            );
+                            patchDraft({ repeat: `every:${n}:${custom.unit}` });
+                          }}
+                          aria-label="Repeat interval number"
+                        />
+                        <select
+                          className="field-input custom-repeat-row__unit"
+                          value={custom.unit}
+                          onChange={(e) =>
+                            patchDraft({
+                              repeat: `every:${custom.count}:${e.target.value}`,
+                            })
+                          }
+                          aria-label="Repeat interval unit"
+                        >
+                          <option value="minutes">Minutes</option>
+                          <option value="hours">Hours</option>
+                          <option value="days">Days</option>
+                          <option value="weeks">Weeks</option>
+                          <option value="months">Months</option>
+                        </select>
+                      </div>
+                    ) : (
+                      <div
+                        className="custom-repeat-days"
+                        role="group"
+                        aria-label="Select days of week"
+                      >
+                        {WEEKDAY_PILLS.map((d) => {
+                          const active = custom.days.includes(d.idx);
+                          return (
+                            <button
+                              key={d.idx}
+                              type="button"
+                              className={`quick-chip ${
+                                active ? "is-active" : ""
+                              }`}
+                              onClick={() => {
+                                const nextDays = active
+                                  ? custom.days.filter((x) => x !== d.idx)
+                                  : [...custom.days, d.idx].sort(
+                                      (a, b) => a - b
+                                    );
+                                if (nextDays.length === 0) return;
+                                patchDraft({
+                                  repeat: `days:${nextDays.join(",")}`,
+                                });
+                              }}
+                            >
+                              {d.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="custom-subpanel__summary">
+                      Repeats: {formatRepeatLabel(draft.repeat)}
+                    </div>
+                  </div>
+                );
+              })()}
+
             <div className="field-group">
               <label htmlFor="rem-tag" className="field-label">
                 <Tag size={13} />
@@ -314,18 +498,79 @@ export function ReminderInspector({
                 placeholder="General, Work, Faith..."
               />
               <div className="quick-chips">
-                {QUICK_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    className={`quick-chip ${
-                      draft.tag === cat ? "is-active" : ""
-                    }`}
-                    onClick={() => patchDraft({ tag: cat })}
-                  >
-                    {cat}
-                  </button>
-                ))}
+                {[
+                  ...QUICK_CATEGORIES,
+                  ...customCategories.filter(
+                    (c) =>
+                      !QUICK_CATEGORIES.some(
+                        (q) => q.toLowerCase() === c.toLowerCase()
+                      )
+                  ),
+                ].map((cat) => {
+                  const isCustom = !QUICK_CATEGORIES.some(
+                    (q) => q.toLowerCase() === cat.toLowerCase()
+                  );
+                  return (
+                    <span key={cat} className="category-chip-wrap">
+                      <button
+                        type="button"
+                        className={`quick-chip ${
+                          draft.tag === cat ? "is-active" : ""
+                        }`}
+                        onClick={() => patchDraft({ tag: cat })}
+                      >
+                        {cat}
+                      </button>
+                      {isCustom && onDeleteCategory && (
+                        <button
+                          type="button"
+                          className="category-chip-remove"
+                          onClick={() => onDeleteCategory(cat)}
+                          title={`Remove "${cat}"`}
+                          aria-label={`Remove "${cat}" category`}
+                        >
+                          <X size={10} strokeWidth={2.4} />
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+
+              <div className="custom-category-creator">
+                <input
+                  type="text"
+                  className="field-input custom-category-creator__input"
+                  value={newCategoryInput}
+                  onChange={(e) => setNewCategoryInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const created = onAddCategory?.(newCategoryInput);
+                      if (created) {
+                        patchDraft({ tag: created });
+                        setNewCategoryInput("");
+                      }
+                    }
+                  }}
+                  placeholder="Create custom category..."
+                  aria-label="Create custom category"
+                />
+                <button
+                  type="button"
+                  className="btn-secondary custom-category-creator__btn"
+                  disabled={!newCategoryInput.trim()}
+                  onClick={() => {
+                    const created = onAddCategory?.(newCategoryInput);
+                    if (created) {
+                      patchDraft({ tag: created });
+                      setNewCategoryInput("");
+                    }
+                  }}
+                >
+                  <Plus size={13} strokeWidth={2.2} />
+                  <span>Add</span>
+                </button>
               </div>
             </div>
           </div>
@@ -433,16 +678,6 @@ export function ReminderInspector({
               onChange={(e) => patchDraft({ notes: e.target.value })}
               placeholder="Add details, links, or preparation notes..."
             />
-          </div>
-
-          <div className="setter-save-bar">
-            <button
-              type="submit"
-              className="btn-primary setter-save-btn"
-              disabled={!draft.title.trim() || !draft.dueAt}
-            >
-              <span>{justSaved ? "Saved" : "Save Reminder"}</span>
-            </button>
           </div>
         </div>
       </form>
