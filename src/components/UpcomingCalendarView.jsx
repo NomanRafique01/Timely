@@ -52,6 +52,7 @@ export function UpcomingCalendarView({
   reminders,
   onOpenReminder,
   onToggleDone,
+  onCreateOnDate,
 }) {
   const [today, setToday] = useState(() => new Date());
   const [cursor, setCursor] = useState(
@@ -355,6 +356,11 @@ export function UpcomingCalendarView({
                   role="button"
                   tabIndex={0}
                   onClick={() => setSelectedDay(day)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setSelectedDay(day);
+                    onCreateOnDate?.(new Date(year, month, day));
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();

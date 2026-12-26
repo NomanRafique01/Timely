@@ -12,6 +12,7 @@ const CharacterOverlay = lazy(() =>
   }))
 );
 import { DashboardHero } from "./components/DashboardHero";
+import { AboutView } from "./components/AboutView";
 import { QuickAddWindow } from "./components/QuickAddWindow";
 import { QuickTodoWindow } from "./components/QuickTodoWindow";
 import { PrayerSection } from "./components/PrayerSection";
@@ -40,6 +41,7 @@ const VIEW_TITLES = {
   upcoming: "Upcoming",
   snoozed: "Snoozed",
   done: "Completed",
+  about: "About",
 };
 
 function formatNextCountdown(reminders) {
@@ -444,6 +446,27 @@ function MainApp() {
     setSelectedId(id);
   };
 
+  const handleCreateOnDate = (date) => {
+    const target = new Date(date);
+    const now = new Date();
+    if (target.toDateString() === now.toDateString()) {
+      const soon = new Date(now.getTime() + 30 * 60 * 1000);
+      target.setHours(soon.getHours(), soon.getMinutes(), 0, 0);
+    } else {
+      target.setHours(9, 0, 0, 0);
+    }
+    const pad = (n) => String(n).padStart(2, "0");
+    const dueAt = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(
+      target.getDate()
+    )}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
+    const id = createReminder();
+    updateReminder(id, { dueAt });
+    setActiveTag(null);
+    setActiveView("all");
+    setPriorityFilter("all");
+    setSelectedId(id);
+  };
+
   const handleQuickPreset = (preset) => {
     const d = new Date(Date.now() + (preset.offsetMinutes ?? 60) * 60 * 1000);
     const pad = (n) => String(n).padStart(2, "0");
@@ -641,7 +664,10 @@ function MainApp() {
               setActiveView("all");
             }}
             onToggleDone={handleToggleDone}
+            onCreateOnDate={handleCreateOnDate}
           />
+        ) : activeView === "about" && !activeTag ? (
+          <AboutView onBackToDashboard={() => setActiveView("dashboard")} />
         ) : (activeView === "snoozed" || activeView === "done") && !activeTag ? (
           <StatusArchiveView
             mode={activeView}
