@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bell, BellOff, Droplets, Minus, Plus, RotateCcw } from "lucide-react";
+import { formatClockTime } from "../utils/timeFormat";
 
 export const WATER_STORAGE_KEY = "timely.water.v1";
 
@@ -20,10 +21,7 @@ function getTodayKey() {
 }
 
 export function formatWaterTime12h(date = new Date()) {
-  return date.toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatClockTime(date);
 }
 
 export function buildWaterAlertMessage(waterState) {

@@ -9,6 +9,7 @@ import {
   Plus,
 } from "lucide-react";
 import { AgentSilo } from "./AgentSilo";
+import { formatClockTime, useTimeFormat } from "../utils/timeFormat";
 
 const QUICK_PROTOCOLS = [
   {
@@ -71,22 +72,19 @@ function getTimePhase(date) {
   return { greeting: "Good night", phase: "NIGHT" };
 }
 
-function formatDueShort(iso) {
+function formatDueShort(iso, timeFormat) {
   if (!iso) return "No due date";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "No due date";
   const now = new Date();
   const isToday = d.toDateString() === now.toDateString();
-  const timeStr = d.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const timeStr = formatClockTime(d, timeFormat, { padHour: true });
   if (isToday) return `Today, ${timeStr}`;
   const dateStr = d.toLocaleDateString([], { month: "short", day: "numeric" });
   return `${dateStr}, ${timeStr}`;
 }
 
-function LiveClock() {
+function LiveClock({ timeFormat }) {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -119,10 +117,9 @@ function LiveClock() {
     };
   }, []);
 
-  const timeStamp = now.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
+  const timeStamp = formatClockTime(now, timeFormat, {
+    showSeconds: true,
+    padHour: true,
   });
 
   return <div className="hero-banner__clock tabular-nums">{timeStamp}</div>;
@@ -139,10 +136,31 @@ export function DashboardHero({
 }) {
   const [now, setNow] = useState(() => new Date());
   const [armedId, setArmedId] = useState(null);
+  const [timeFormat, toggleTimeFormat] = useTimeFormat();
 
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 60000);
-    return () => clearInterval(id);
+    let id = null;
+    const start = () => {
+      if (id !== null) return;
+      setNow(new Date());
+      id = window.setInterval(() => setNow(new Date()), 60000);
+    };
+    const stop = () => {
+      if (id !== null) {
+        window.clearInterval(id);
+        id = null;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+    if (!document.hidden) start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   const dateStamp = now
@@ -238,11 +256,30 @@ export function DashboardHero({
               >
                 <span>View All ({counts.all})</span>
               </button>
+              <button
+                type="button"
+                className="btn-secondary hero-banner__btn hero-time-toggle tabular-nums"
+                onClick={toggleTimeFormat}
+                aria-pressed={timeFormat === "24h"}
+                aria-label={
+                  timeFormat === "12h"
+                    ? "Switch to 24-hour time format"
+                    : "Switch to 12-hour time format"
+                }
+                title={
+                  timeFormat === "12h"
+                    ? "Switch app to 24-hour time"
+                    : "Switch app to 12-hour time"
+                }
+              >
+                <Clock size={14} strokeWidth={2.1} />
+                <span>{timeFormat === "12h" ? "24H" : "12H"}</span>
+              </button>
             </div>
           </div>
 
           <div className="hero-banner__chrono" aria-label="Current time and next deadline">
-            <LiveClock />
+            <LiveClock timeFormat={timeFormat} />
             <div className="hero-banner__date">
               <span>{dateStamp}</span>
               <span className="hero-banner__chrono-sep" aria-hidden="true">

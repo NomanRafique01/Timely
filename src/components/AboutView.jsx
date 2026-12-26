@@ -14,7 +14,7 @@ const HIGHLIGHTS = [
   {
     title: "Background Companion",
     description:
-      "Tray-resident Rust scheduler fires due reminders reliably even when the main window is closed, with spoken and audio cues.",
+      "Tray-resident background scheduler fires due reminders reliably even when the main window is closed, with spoken and audio cues.",
   },
   {
     title: "100% Local & Private",
@@ -30,7 +30,7 @@ export function AboutView({ onBackToDashboard }) {
         <div>
           <h1 className="about-header__title">About</h1>
           <p className="about-header__subtitle">
-            Application details, architecture, and core capabilities.
+            Application details and core capabilities.
           </p>
         </div>
         <button
@@ -75,16 +75,16 @@ export function AboutView({ onBackToDashboard }) {
             <dd className="tabular-nums">{APP_VERSION}</dd>
           </div>
           <div className="about-meta-item">
-            <dt>Storage</dt>
-            <dd>Local SQLite (Offline)</dd>
+            <dt>Privacy</dt>
+            <dd>100% Offline (On-Device)</dd>
           </div>
           <div className="about-meta-item">
             <dt>Hotkeys</dt>
             <dd>Alt + R / Alt + L</dd>
           </div>
           <div className="about-meta-item">
-            <dt>Runtime</dt>
-            <dd>Tauri Desktop</dd>
+            <dt>Platform</dt>
+            <dd>Windows Desktop</dd>
           </div>
         </dl>
       </section>

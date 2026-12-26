@@ -32,6 +32,13 @@ html.is-agent-overlay #root {
   background-color: transparent !important;
 }
 
+html.is-window-hidden *,
+html.is-window-hidden *::before,
+html.is-window-hidden *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+
 input,
 textarea,
 select,

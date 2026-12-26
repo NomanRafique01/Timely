@@ -41,11 +41,10 @@ function buildMonthGrid(year, month) {
   return cells;
 }
 
-function formatTime12h(date) {
-  return date.toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+import { formatClockTime, useTimeFormat } from "../utils/timeFormat";
+
+function formatTime12h(date, timeFormat) {
+  return formatClockTime(date, timeFormat);
 }
 
 export function UpcomingCalendarView({
@@ -55,6 +54,7 @@ export function UpcomingCalendarView({
   onCreateOnDate,
 }) {
   const [today, setToday] = useState(() => new Date());
+  const [timeFormat] = useTimeFormat();
   const [cursor, setCursor] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1)
   );

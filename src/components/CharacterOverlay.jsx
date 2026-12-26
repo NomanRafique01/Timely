@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Application, Assets, Graphics, Sprite } from "pixi.js";
 import { bootAudio } from "../utils/bootAudio";
 import { commsAudio } from "../utils/commsAudio";
 
@@ -24,13 +23,6 @@ const SEQ = {
   turnToCamera: range("s2", 2, 5),
   // Raise hand to tactical headset
   touchHeadset: range("s2", 6, 10),
-  // Subtle listening hold
-  listenHold: [
-    { url: "/agent-frames/s2_11.png", duration: 0.35 },
-    { url: "/agent-frames/s2_12.png", duration: 0.45 },
-    { url: "/agent-frames/s2_11.png", duration: 0.35 },
-    { url: "/agent-frames/s2_10.png", duration: 0.2 },
-  ],
   // Lower hand and turn to face right
   turnRight: range("s2", 13, 15),
   // Accelerate from standing right-facing idle into walk-right stride
@@ -53,20 +45,50 @@ const DECEL_DIST_PX = 58;
 const ACCEL_DIST_PX = 62;
 const DECEL_DURATION = 0.5;
 const ACCEL_DURATION = 0.56;
+const MIN_FRAME_INTERVAL_MS = 32; // ~30 FPS cap during motion
+
+let preloadPromise = null;
+
+function preloadFrames() {
+  if (preloadPromise) return preloadPromise;
+  preloadPromise = Promise.all(
+    ALL_URLS.map(
+      (url) =>
+        new Promise((resolve) => {
+          const img = new Image();
+          img.decoding = "async";
+          img.onload = () => {
+            if (typeof img.decode === "function") {
+              img.decode().catch(() => {}).finally(resolve);
+            } else {
+              resolve();
+            }
+          };
+          img.onerror = resolve;
+          img.src = url;
+        })
+    )
+  );
+  return preloadPromise;
+}
 
 function computeResponsiveLayout(stageW, stageH, userScale) {
   const safeW = Math.max(320, stageW || 1280);
-  const safeH = Math.max(320, stageH || 800);
+  const safeH = Math.max(320, stageH || 520);
+  const refH =
+    typeof window !== "undefined" && window.screen?.availHeight
+      ? Math.max(safeH, window.screen.availHeight)
+      : safeH;
 
-  // Scales naturally with viewport height (290px at ~850px height) and caps cleanly
-  const heightDrivenBase = Math.max(170, Math.min(440, safeH * 0.34));
+  // Scales naturally with monitor height (290px at ~850px height) and caps cleanly
+  const heightDrivenBase = Math.max(170, Math.min(440, refH * 0.34));
   // Keep character + right-side bubble comfortable on narrow windows
   const widthDrivenMaxH = safeW < 640 ? safeW * 0.72 : safeW * 0.55;
-  const maxAllowedH = Math.max(150, Math.min(safeH - 96, widthDrivenMaxH));
+  const maxAllowedH = Math.max(150, Math.min(safeH - 48, widthDrivenMaxH));
 
   const finalHeight = Math.min(heightDrivenBase * userScale, maxAllowedH);
   const effectiveScale = finalHeight / BASE_HEIGHT_PX;
-  const floorOffset = Math.round(Math.max(12, Math.min(28, safeH * 0.024)));
+  const floorOffset = Math.round(Math.max(12, Math.min(28, refH * 0.024)));
 
   const centerX = safeW * 0.5;
   const bubbleWidth = Math.round(Math.max(200, Math.min(308, safeW * 0.34)));
@@ -104,7 +126,9 @@ export function CharacterOverlay({
   message = "",
   onComplete,
 }) {
-  const hostRef = useRef(null);
+  const stageRef = useRef(null);
+  const spriteRef = useRef(null);
+  const shadowRef = useRef(null);
   const scaleRef = useRef(characterScale);
   const messageRef = useRef(message);
   const onCompleteRef = useRef(onComplete);
@@ -113,537 +137,490 @@ export function CharacterOverlay({
     closing: false,
     left: 0,
     bottom: 0,
+    width: 260,
     words: [],
     visibleCount: 0,
     isSpeaking: false,
-  });
-  const stateRef = useRef({
-    app: null,
-    sprite: null,
-    shadow: null,
-    textures: null,
-    tickerFn: null,
-    initPromise: null,
-    destroyed: false,
   });
 
   scaleRef.current = characterScale;
   messageRef.current = message;
   onCompleteRef.current = onComplete;
 
-  async function ensurePixiReady() {
-    const st = stateRef.current;
-    if (st.app && st.sprite && st.textures) return st;
-    if (st.initPromise) return st.initPromise;
-
-    const host = hostRef.current;
-    if (!host) return null;
-
-    st.initPromise = (async () => {
-      const app = new Application();
-      await app.init({
-        resizeTo: window,
-        backgroundAlpha: 0,
-        antialias: false,
-        resolution: 1,
-        autoDensity: false,
-        preference: "webgl",
-        powerPreference: "low-power",
-        autoStart: false,
-      });
-
-      if (st.destroyed) {
-        app.destroy(true, { children: true });
-        return null;
-      }
-
-      app.ticker.maxFPS = 30;
-      app.ticker.stop();
-      app.canvas.style.display = "none";
-      app.canvas.style.width = "100%";
-      app.canvas.style.height = "100%";
-      app.canvas.style.pointerEvents = "none";
-      host.appendChild(app.canvas);
-
-      const loaded = await Assets.load(ALL_URLS);
-      if (st.destroyed) {
-        app.destroy(true, { children: true });
-        return null;
-      }
-
-      const shadow = new Graphics();
-      shadow.ellipse(0, 0, 56, 10);
-      shadow.fill({ color: 0x000000, alpha: 0.22 });
-      shadow.visible = false;
-      app.stage.addChild(shadow);
-
-      const sprite = new Sprite(loaded[SEQ.walkLeftLoop[0]]);
-      sprite.anchor.set(0.5, 1);
-      sprite.visible = false;
-      app.stage.addChild(sprite);
-
-      st.app = app;
-      st.sprite = sprite;
-      st.shadow = shadow;
-      st.textures = loaded;
-      return st;
-    })();
-
-    return st.initPromise;
-  }
-
-  useEffect(() => {
-    const st = stateRef.current;
-    st.destroyed = false;
-
-    return () => {
-      st.destroyed = true;
-      if (st.app && st.tickerFn) {
-        st.app.ticker.remove(st.tickerFn);
-        st.tickerFn = null;
-      }
-      if (st.app) {
-        st.app.ticker.stop();
-        st.app.destroy(true, { children: true });
-      }
-      st.app = null;
-      st.sprite = null;
-      st.shadow = null;
-      st.textures = null;
-      st.initPromise = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    const { app, sprite } = stateRef.current;
-    if (app && sprite && sprite.texture) {
-      const layout = computeResponsiveLayout(
-        app.screen.width,
-        app.screen.height,
-        characterScale
-      );
-      sprite.scale.set(layout.finalHeight / sprite.texture.height);
-    }
-  }, [characterScale]);
-
   useEffect(() => {
     if (!isPlaying || runId === 0) return;
 
     let cancelled = false;
-    let retryTimer = null;
+    let rafId = null;
+    let holdTimer = null;
     let speakTimer = null;
+    let closeBubbleTimer = null;
 
-    function applyFrame(url, finalHeight) {
-      const { sprite, textures } = stateRef.current;
-      if (!sprite || !textures || !textures[url]) return;
-      const tex = textures[url];
-      if (sprite.texture !== tex) {
-        sprite.texture = tex;
+    const imgEl = spriteRef.current;
+    const shadowEl = shadowRef.current;
+    if (!imgEl || !shadowEl) return undefined;
+
+    let lastUrl = "";
+    let lastHeight = -1;
+    let lastBottom = -1;
+    let lastSpriteX = NaN;
+    let lastShadowTransform = "";
+
+    function applySprite(url, x, activeHeight, floorOffset) {
+      if (lastUrl !== url) {
+        lastUrl = url;
+        imgEl.src = url;
       }
-      sprite.scale.set(finalHeight / tex.height);
+      if (lastHeight !== activeHeight) {
+        lastHeight = activeHeight;
+        imgEl.style.height = `${activeHeight}px`;
+      }
+      if (lastBottom !== floorOffset) {
+        lastBottom = floorOffset;
+        imgEl.style.bottom = `${floorOffset}px`;
+        shadowEl.style.bottom = `${floorOffset}px`;
+      }
+      const roundedX = Math.round(x * 10) / 10;
+      if (roundedX !== lastSpriteX) {
+        lastSpriteX = roundedX;
+        imgEl.style.transform = `translate3d(${roundedX}px, 0, 0) translateX(-50%)`;
+      }
+    }
+
+    function applyShadow(x, strideWidth, activeScale) {
+      const roundedX = Math.round(x * 10) / 10;
+      const sx = Math.round(activeScale * strideWidth * 1000) / 1000;
+      const sy = Math.round(activeScale * 1000) / 1000;
+      const next = `translate3d(${roundedX}px, 3px, 0) scale(${sx}, ${sy})`;
+      if (next !== lastShadowTransform) {
+        lastShadowTransform = next;
+        shadowEl.style.transform = next;
+      }
     }
 
     async function startSequence() {
       try {
-      if (cancelled) return;
-      const st = await ensurePixiReady();
-      if (cancelled || !st || !st.app || !st.sprite || !st.textures) {
-        if (!cancelled) onCompleteRef.current?.();
-        return;
-      }
-
-      const { app, sprite, shadow } = st;
-      if (st.tickerFn) {
-        app.ticker.remove(st.tickerFn);
-        st.tickerFn = null;
-      }
-
-      bootAudio.unlock();
-      commsAudio.unlock();
-      commsAudio.stopSpeaking();
-
-      const stageW = app.screen.width;
-      const stageH = app.screen.height;
-      let layout = computeResponsiveLayout(stageW, stageH, scaleRef.current);
-      const scale = layout.effectiveScale;
-      const stepPx = STEP_PER_FRAME_PX * scale;
-      const walkSpeed = WALK_FPS * stepPx;
-      const cycleDist = SEQ.walkLeftLoop.length * stepPx;
-
-      const centerX = layout.centerX;
-      const decelStartX = centerX + DECEL_DIST_PX * scale;
-      const minStartX = stageW + Math.max(140, layout.finalHeight * 0.55);
-      const numCycles = Math.max(1, Math.ceil((minStartX - decelStartX) / cycleDist));
-      const startX = decelStartX + numCycles * cycleDist;
-      const walkLeftDuration = (startX - decelStartX) / walkSpeed;
-
-      const accelEndX = centerX + ACCEL_DIST_PX * scale;
-      const exitX = stageW + Math.max(160, layout.finalHeight * 0.6);
-      const walkRightDuration = Math.max(0.5, (exitX - accelEndX) / walkSpeed);
-
-      const actionFrameDur = 1 / ACTION_FPS;
-      const turnToCamDur = SEQ.turnToCamera.length * actionFrameDur;
-      const touchHeadsetDur = SEQ.touchHeadset.length * actionFrameDur;
-      const turnRightDur = SEQ.turnRight.length * actionFrameDur;
-
-      // Fallback word-by-word schedule (used if voice engine omits boundary events)
-      const cleanMessage = (messageRef.current || "").trim();
-      const words = cleanMessage ? cleanMessage.split(/\s+/) : [];
-      const fallbackTimes = [];
-      let cursorT = 0.25;
-      for (let i = 0; i < words.length; i++) {
-        fallbackTimes.push(cursorT);
-        const w = words[i];
-        const baseDur = Math.min(0.42, Math.max(0.24, 0.18 + w.length * 0.025));
-        let pause = 0;
-        if (/[,;:]$/.test(w)) pause = 0.18;
-        else if (/[.!?]$/.test(w)) pause = 0.3;
-        cursorT += baseDur + pause;
-      }
-
-      const maxSpeechGuard = words.length > 0 ? Math.max(4, cursorT + 3.5) : 1.8;
-      const postSpeechHold = words.length > 0 ? 1.55 : 0;
-      const postTurnStance = 0.32;
-
-      // Fixed timeline timestamps up to headset touch
-      const tWalkLeftEnd = walkLeftDuration;
-      const tDecelEnd = tWalkLeftEnd + DECEL_DURATION;
-      const tTurnCamEnd = tDecelEnd + turnToCamDur;
-      const tTouchEnd = tTurnCamEnd + touchHeadsetDur;
-
-      let elapsed = 0;
-      let lastWalkLeftStep = -1;
-      let decelPlantFired = false;
-      let decelSettleFired = false;
-      let commsOpened = false;
-      let speechStarted = false;
-      let speechDone = false;
-      let speechDoneAt = null;
-      let hasBoundaryEvents = false;
-      let commsClosed = false;
-      let revealedWords = 0;
-      let accelStepFired = false;
-      let lastWalkRightStep = -1;
-
-      setBubble({
-        visible: false,
-        closing: false,
-        left: 0,
-        bottom: 0,
-        width: layout.bubbleWidth,
-        words,
-        visibleCount: 0,
-        isSpeaking: false,
-      });
-
-      const calcPan = (x) =>
-        Math.max(-0.65, Math.min(0.65, (x / Math.max(1, stageW)) * 2 - 1));
-
-      const syncShadow = (strideWidth = 1, activeScale = scale) => {
-        if (!shadow) return;
-        shadow.visible = true;
-        shadow.x = sprite.x;
-        shadow.y = sprite.y - 3 * activeScale;
-        shadow.scale.set(activeScale * strideWidth, activeScale);
-      };
-
-      sprite.visible = true;
-      sprite.x = startX;
-      sprite.y = stageH - layout.floorOffset;
-      applyFrame(SEQ.walkLeftLoop[0], layout.finalHeight);
-      syncShadow(1.05, scale);
-
-      let lastScreenW = stageW;
-      let lastScreenH = stageH;
-
-      const onTick = (ticker) => {
+        await preloadFrames();
         if (cancelled) return;
-        const dt = Math.min(ticker.deltaMS / 1000, 0.05);
-        elapsed += dt;
 
-        const curW = app.screen.width;
-        const curH = app.screen.height;
-        if (curW !== lastScreenW || curH !== lastScreenH) {
-          lastScreenW = curW;
-          lastScreenH = curH;
-          layout = computeResponsiveLayout(curW, curH, scaleRef.current);
-          setBubble((prev) =>
-            prev.visible
-              ? {
-                  ...prev,
-                  left: layout.bubbleLeft,
-                  bottom: layout.bubbleBottom,
-                  width: layout.bubbleWidth,
-                }
-              : prev
-          );
+        bootAudio.unlock();
+        commsAudio.unlock();
+        commsAudio.stopSpeaking();
+
+        const stageEl = stageRef.current;
+        const stageW = stageEl?.clientWidth || window.innerWidth || 1280;
+        const stageH = stageEl?.clientHeight || window.innerHeight || 520;
+
+        let layout = computeResponsiveLayout(stageW, stageH, scaleRef.current);
+        const scale = layout.effectiveScale;
+        const stepPx = STEP_PER_FRAME_PX * scale;
+        const walkSpeed = WALK_FPS * stepPx;
+        const cycleDist = SEQ.walkLeftLoop.length * stepPx;
+
+        const centerX = layout.centerX;
+        const decelStartX = centerX + DECEL_DIST_PX * scale;
+        const minStartX = stageW + Math.max(140, layout.finalHeight * 0.55);
+        const numCycles = Math.max(1, Math.ceil((minStartX - decelStartX) / cycleDist));
+        const startX = decelStartX + numCycles * cycleDist;
+        const walkLeftDuration = (startX - decelStartX) / walkSpeed;
+
+        const accelEndX = centerX + ACCEL_DIST_PX * scale;
+        const exitX = stageW + Math.max(160, layout.finalHeight * 0.6);
+        const walkRightDuration = Math.max(0.5, (exitX - accelEndX) / walkSpeed);
+
+        const actionFrameDur = 1 / ACTION_FPS;
+        const turnToCamDur = SEQ.turnToCamera.length * actionFrameDur;
+        const touchHeadsetDur = SEQ.touchHeadset.length * actionFrameDur;
+        const turnRightDur = SEQ.turnRight.length * actionFrameDur;
+
+        const cleanMessage = (messageRef.current || "").trim();
+        const words = cleanMessage ? cleanMessage.split(/\s+/) : [];
+        const fallbackTimes = [];
+        let cursorT = 0.25;
+        for (let i = 0; i < words.length; i++) {
+          fallbackTimes.push(cursorT);
+          const w = words[i];
+          const baseDur = Math.min(0.42, Math.max(0.24, 0.18 + w.length * 0.025));
+          let pause = 0;
+          if (/[,;:]$/.test(w)) pause = 0.18;
+          else if (/[.!?]$/.test(w)) pause = 0.3;
+          cursorT += baseDur + pause;
         }
 
-        const activeScale = layout.effectiveScale;
-        const activeHeight = layout.finalHeight;
-        const activeCenterX = layout.centerX;
-        sprite.y = curH - layout.floorOffset;
+        const maxSpeechGuard = words.length > 0 ? Math.max(4, cursorT + 3.5) : 1.8;
+        const postSpeechHold = words.length > 0 ? 1.55 : 0;
+        const postTurnStance = 0.32;
 
-        if (elapsed < tWalkLeftEnd) {
-          const p = elapsed / walkLeftDuration;
-          sprite.x = startX - (startX - decelStartX) * p;
-          const traveled = startX - sprite.x;
-          const frameFloat = traveled / stepPx;
-          const idx = Math.floor(frameFloat) % SEQ.walkLeftLoop.length;
-          applyFrame(SEQ.walkLeftLoop[idx], activeHeight);
-          syncShadow(0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)), activeScale);
+        const tWalkLeftEnd = walkLeftDuration;
+        const tDecelEnd = tWalkLeftEnd + DECEL_DURATION;
+        const tTurnCamEnd = tDecelEnd + turnToCamDur;
+        const tTouchEnd = tTurnCamEnd + touchHeadsetDur;
 
-          const stepIdx = Math.floor(frameFloat / 4);
-          if (stepIdx !== lastWalkLeftStep) {
-            lastWalkLeftStep = stepIdx;
-            bootAudio.playStep({
-              foot: stepIdx % 2 === 0 ? "left" : "right",
-              intensity: 1,
-              pan: calcPan(sprite.x),
-            });
+        let elapsed = 0;
+        let lastTickMs = performance.now();
+        let lastWalkLeftStep = -1;
+        let decelPlantFired = false;
+        let decelSettleFired = false;
+        let commsOpened = false;
+        let speechStarted = false;
+        let speechDone = false;
+        let speechDoneAt = null;
+        let hasBoundaryEvents = false;
+        let commsClosed = false;
+        let revealedWords = 0;
+        let accelStepFired = false;
+        let lastWalkRightStep = -1;
+        let lastScreenW = stageW;
+        let lastScreenH = stageH;
+
+        setBubble({
+          visible: false,
+          closing: false,
+          left: 0,
+          bottom: 0,
+          width: layout.bubbleWidth,
+          words,
+          visibleCount: 0,
+          isSpeaking: false,
+        });
+
+        const calcPan = (x) =>
+          Math.max(-0.65, Math.min(0.65, (x / Math.max(1, lastScreenW)) * 2 - 1));
+
+        applySprite(SEQ.walkLeftLoop[0], startX, layout.finalHeight, layout.floorOffset);
+        applyShadow(startX, 1.05, scale);
+        imgEl.style.visibility = "visible";
+        shadowEl.style.visibility = "visible";
+
+        invoke("show_agent_overlay").catch(() => {});
+
+        function finishOverlay() {
+          imgEl.style.visibility = "hidden";
+          shadowEl.style.visibility = "hidden";
+          onCompleteRef.current?.();
+        }
+
+        function stepSimulation(nowMs) {
+          if (cancelled) return "done";
+
+          const dt = Math.min((nowMs - lastTickMs) / 1000, 0.05);
+          lastTickMs = nowMs;
+          elapsed += dt;
+
+          const curW = stageEl?.clientWidth || window.innerWidth || lastScreenW;
+          const curH = stageEl?.clientHeight || window.innerHeight || lastScreenH;
+          if (curW !== lastScreenW || curH !== lastScreenH) {
+            lastScreenW = curW;
+            lastScreenH = curH;
+            layout = computeResponsiveLayout(curW, curH, scaleRef.current);
+            setBubble((prev) =>
+              prev.visible
+                ? {
+                    ...prev,
+                    left: layout.bubbleLeft,
+                    bottom: layout.bubbleBottom,
+                    width: layout.bubbleWidth,
+                  }
+                : prev
+            );
           }
-          return;
-        }
 
-        if (elapsed < tDecelEnd) {
-          const localT = elapsed - tWalkLeftEnd;
-          const p = Math.min(1, localT / DECEL_DURATION);
-          const easeOut = 1 - Math.pow(1 - p, 3);
-          sprite.x = decelStartX - (decelStartX - activeCenterX) * easeOut;
-          const idx = Math.min(
-            SEQ.decelLeft.length - 1,
-            Math.floor(p * SEQ.decelLeft.length)
-          );
-          applyFrame(SEQ.decelLeft[idx], activeHeight);
-          syncShadow(1.05 - 0.18 * easeOut, activeScale);
+          const activeScale = layout.effectiveScale;
+          const activeHeight = layout.finalHeight;
+          const activeCenterX = layout.centerX;
+          const floorOffset = layout.floorOffset;
 
-          if (!decelPlantFired) {
-            decelPlantFired = true;
-            bootAudio.playStep({
-              foot: "left",
-              intensity: 0.82,
-              pan: calcPan(sprite.x),
-            });
-          }
-          if (!decelSettleFired && idx >= 3) {
-            decelSettleFired = true;
-            bootAudio.playStep({
-              foot: "right",
-              intensity: 0.38,
-              pan: calcPan(sprite.x),
-            });
-          }
-          return;
-        }
+          if (elapsed < tWalkLeftEnd) {
+            const p = elapsed / walkLeftDuration;
+            const x = startX - (startX - decelStartX) * p;
+            const traveled = startX - x;
+            const frameFloat = traveled / stepPx;
+            const idx = Math.floor(frameFloat) % SEQ.walkLeftLoop.length;
+            applySprite(SEQ.walkLeftLoop[idx], x, activeHeight, floorOffset);
+            applyShadow(
+              x,
+              0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)),
+              activeScale
+            );
 
-        sprite.x = activeCenterX;
-        syncShadow(0.86, activeScale);
-
-        if (elapsed < tTurnCamEnd) {
-          const p = (elapsed - tDecelEnd) / turnToCamDur;
-          const idx = Math.min(
-            SEQ.turnToCamera.length - 1,
-            Math.floor(p * SEQ.turnToCamera.length)
-          );
-          applyFrame(SEQ.turnToCamera[idx], activeHeight);
-          return;
-        }
-
-        if (elapsed < tTouchEnd) {
-          const p = (elapsed - tTurnCamEnd) / touchHeadsetDur;
-          const idx = Math.min(
-            SEQ.touchHeadset.length - 1,
-            Math.floor(p * SEQ.touchHeadset.length)
-          );
-          applyFrame(SEQ.touchHeadset[idx], activeHeight);
-          return;
-        }
-
-        if (!speechDone || elapsed < speechDoneAt + postSpeechHold) {
-          const localT = elapsed - tTouchEnd;
-
-          if (!commsOpened && words.length > 0) {
-            commsOpened = true;
-            commsAudio.playCommsOpen();
-            setBubble({
-              visible: true,
-              closing: false,
-              left: layout.bubbleLeft,
-              bottom: layout.bubbleBottom,
-              width: layout.bubbleWidth,
-              words,
-              visibleCount: 0,
-              isSpeaking: true,
-            });
+            const stepIdx = Math.floor(frameFloat / 4);
+            if (stepIdx !== lastWalkLeftStep) {
+              lastWalkLeftStep = stepIdx;
+              bootAudio.playStep({
+                foot: stepIdx % 2 === 0 ? "left" : "right",
+                intensity: 1,
+                pan: calcPan(x),
+              });
+            }
+            return "raf";
           }
 
-          if (!speechStarted) {
-            speechStarted = true;
-            if (words.length > 0) {
-              speakTimer = window.setTimeout(() => {
-                if (cancelled) return;
-                const started = commsAudio.speakAgentMessage(cleanMessage, {
-                  onWordCount: (count) => {
-                    if (cancelled) return;
-                    if (count > 1) hasBoundaryEvents = true;
-                    if (count > revealedWords) {
-                      revealedWords = count;
+          if (elapsed < tDecelEnd) {
+            const localT = elapsed - tWalkLeftEnd;
+            const p = Math.min(1, localT / DECEL_DURATION);
+            const easeOut = 1 - Math.pow(1 - p, 3);
+            const x = decelStartX - (decelStartX - activeCenterX) * easeOut;
+            const idx = Math.min(
+              SEQ.decelLeft.length - 1,
+              Math.floor(p * SEQ.decelLeft.length)
+            );
+            applySprite(SEQ.decelLeft[idx], x, activeHeight, floorOffset);
+            applyShadow(x, 1.05 - 0.18 * easeOut, activeScale);
+
+            if (!decelPlantFired) {
+              decelPlantFired = true;
+              bootAudio.playStep({
+                foot: "left",
+                intensity: 0.82,
+                pan: calcPan(x),
+              });
+            }
+            if (!decelSettleFired && idx >= 3) {
+              decelSettleFired = true;
+              bootAudio.playStep({
+                foot: "right",
+                intensity: 0.38,
+                pan: calcPan(x),
+              });
+            }
+            return "raf";
+          }
+
+          if (elapsed < tTurnCamEnd) {
+            const p = (elapsed - tDecelEnd) / turnToCamDur;
+            const idx = Math.min(
+              SEQ.turnToCamera.length - 1,
+              Math.floor(p * SEQ.turnToCamera.length)
+            );
+            applySprite(SEQ.turnToCamera[idx], activeCenterX, activeHeight, floorOffset);
+            applyShadow(activeCenterX, 0.86, activeScale);
+            return "raf";
+          }
+
+          if (elapsed < tTouchEnd) {
+            const p = (elapsed - tTurnCamEnd) / touchHeadsetDur;
+            const idx = Math.min(
+              SEQ.touchHeadset.length - 1,
+              Math.floor(p * SEQ.touchHeadset.length)
+            );
+            applySprite(SEQ.touchHeadset[idx], activeCenterX, activeHeight, floorOffset);
+            applyShadow(activeCenterX, 0.86, activeScale);
+            return "raf";
+          }
+
+          if (!speechDone || elapsed < speechDoneAt + postSpeechHold) {
+            const localT = elapsed - tTouchEnd;
+
+            if (!commsOpened && words.length > 0) {
+              commsOpened = true;
+              commsAudio.playCommsOpen();
+              setBubble({
+                visible: true,
+                closing: false,
+                left: layout.bubbleLeft,
+                bottom: layout.bubbleBottom,
+                width: layout.bubbleWidth,
+                words,
+                visibleCount: 0,
+                isSpeaking: true,
+              });
+            }
+
+            if (!speechStarted) {
+              speechStarted = true;
+              if (words.length > 0) {
+                speakTimer = window.setTimeout(() => {
+                  if (cancelled) return;
+                  const started = commsAudio.speakAgentMessage(cleanMessage, {
+                    onWordCount: (count) => {
+                      if (cancelled) return;
+                      if (count > 1) hasBoundaryEvents = true;
+                      if (count > revealedWords) {
+                        revealedWords = count;
+                        setBubble((prev) => ({
+                          ...prev,
+                          visibleCount: count,
+                          isSpeaking: true,
+                        }));
+                      }
+                    },
+                    onEnd: () => {
+                      if (cancelled || speechDone) return;
+                      speechDone = true;
+                      speechDoneAt = elapsed;
+                      revealedWords = words.length;
                       setBubble((prev) => ({
                         ...prev,
-                        visibleCount: count,
-                        isSpeaking: true,
+                        visibleCount: words.length,
+                        isSpeaking: false,
                       }));
-                    }
-                  },
-                  onEnd: () => {
-                    if (cancelled || speechDone) return;
-                    speechDone = true;
-                    speechDoneAt = elapsed;
-                    revealedWords = words.length;
-                    setBubble((prev) => ({
-                      ...prev,
-                      visibleCount: words.length,
-                      isSpeaking: false,
-                    }));
-                  },
-                });
-                if (!started) {
-                  // No SpeechSynthesis available; let fallback timing drive it
-                  hasBoundaryEvents = false;
-                }
-              }, 95);
+                    },
+                  });
+                  if (!started) {
+                    hasBoundaryEvents = false;
+                  }
+                }, 95);
+              }
             }
-          }
 
-          // Fallback word reveal if SpeechSynthesis doesn't emit boundary events
-          if (words.length > 0 && !hasBoundaryEvents && !speechDone) {
-            let nextCount = revealedWords;
-            while (nextCount < words.length && localT >= fallbackTimes[nextCount]) {
-              nextCount++;
+            if (words.length > 0 && !hasBoundaryEvents && !speechDone) {
+              let nextCount = revealedWords;
+              while (nextCount < words.length && localT >= fallbackTimes[nextCount]) {
+                nextCount++;
+              }
+              if (nextCount !== revealedWords) {
+                revealedWords = nextCount;
+                setBubble((prev) => ({
+                  ...prev,
+                  visibleCount: nextCount,
+                  isSpeaking: true,
+                }));
+              }
             }
-            if (nextCount !== revealedWords) {
-              revealedWords = nextCount;
+
+            if (!speechDone && localT >= maxSpeechGuard) {
+              speechDone = true;
+              speechDoneAt = elapsed;
+              revealedWords = words.length;
               setBubble((prev) => ({
                 ...prev,
-                visibleCount: nextCount,
-                isSpeaking: true,
+                visibleCount: words.length,
+                isSpeaking: false,
               }));
             }
+
+            const pose =
+              speechDone && speechDoneAt + postSpeechHold - elapsed < 0.25
+                ? "/agent-frames/s2_10.png"
+                : Math.floor(localT / 0.45) % 2 === 0
+                  ? "/agent-frames/s2_11.png"
+                  : "/agent-frames/s2_12.png";
+            applySprite(pose, activeCenterX, activeHeight, floorOffset);
+            applyShadow(activeCenterX, 0.86, activeScale);
+            // Stationary phase: use low-frequency timer instead of 30/60Hz rAF
+            return "hold";
           }
 
-          // Safety guard so animation always completes even if TTS stalls
-          if (!speechDone && localT >= maxSpeechGuard) {
-            speechDone = true;
-            speechDoneAt = elapsed;
-            revealedWords = words.length;
-            setBubble((prev) => ({
-              ...prev,
-              visibleCount: words.length,
-              isSpeaking: false,
-            }));
+          const tListenEnd = speechDoneAt + postSpeechHold;
+          const tTurnRightEnd = tListenEnd + turnRightDur;
+          const tStanceEnd = tTurnRightEnd + postTurnStance;
+          const tAccelEnd = tStanceEnd + ACCEL_DURATION;
+          const tTotalEnd = tAccelEnd + walkRightDuration;
+
+          if (!commsClosed && words.length > 0) {
+            commsClosed = true;
+            commsAudio.playCommsClose();
+            setBubble((prev) => ({ ...prev, isSpeaking: false, closing: true }));
+            closeBubbleTimer = window.setTimeout(() => {
+              if (!cancelled) {
+                setBubble((prev) => (prev.closing ? { ...prev, visible: false } : prev));
+              }
+            }, 220);
           }
 
-          if (speechDone && speechDoneAt + postSpeechHold - elapsed < 0.25) {
-            applyFrame("/agent-frames/s2_10.png", activeHeight);
-          } else {
-            const pose = Math.floor(localT / 0.45) % 2 === 0
-              ? "/agent-frames/s2_11.png"
-              : "/agent-frames/s2_12.png";
-            applyFrame(pose, activeHeight);
+          if (elapsed < tTurnRightEnd) {
+            const p = (elapsed - tListenEnd) / turnRightDur;
+            const idx = Math.min(
+              SEQ.turnRight.length - 1,
+              Math.floor(p * SEQ.turnRight.length)
+            );
+            applySprite(SEQ.turnRight[idx], activeCenterX, activeHeight, floorOffset);
+            applyShadow(activeCenterX, 0.86, activeScale);
+            return "raf";
           }
-          return;
-        }
 
-        const tListenEnd = speechDoneAt + postSpeechHold;
-        const tTurnRightEnd = tListenEnd + turnRightDur;
-        const tStanceEnd = tTurnRightEnd + postTurnStance;
-        const tAccelEnd = tStanceEnd + ACCEL_DURATION;
-        const tTotalEnd = tAccelEnd + walkRightDuration;
+          if (elapsed < tStanceEnd) {
+            applySprite(
+              SEQ.turnRight[SEQ.turnRight.length - 1],
+              activeCenterX,
+              activeHeight,
+              floorOffset
+            );
+            applyShadow(activeCenterX, 0.86, activeScale);
+            return "raf";
+          }
 
-        if (!commsClosed && words.length > 0) {
-          commsClosed = true;
-          commsAudio.playCommsClose();
-          setBubble((prev) => ({ ...prev, isSpeaking: false, closing: true }));
-          window.setTimeout(() => {
-            if (!cancelled) {
-              setBubble((prev) => (prev.closing ? { ...prev, visible: false } : prev));
+          if (elapsed < tAccelEnd) {
+            const localT = elapsed - tStanceEnd;
+            const p = Math.min(1, localT / ACCEL_DURATION);
+            const easeIn = p * p * (0.4 + 0.6 * p);
+            const x = activeCenterX + (accelEndX - activeCenterX) * easeIn;
+            const idx = Math.min(
+              SEQ.accelRight.length - 1,
+              Math.floor(p * SEQ.accelRight.length)
+            );
+            applySprite(SEQ.accelRight[idx], x, activeHeight, floorOffset);
+            applyShadow(x, 0.86 + 0.18 * easeIn, activeScale);
+
+            if (!accelStepFired && idx >= 3) {
+              accelStepFired = true;
+              bootAudio.playStep({
+                foot: "right",
+                intensity: 0.88,
+                pan: calcPan(x),
+              });
             }
-          }, 220);
-        }
-
-        if (elapsed < tTurnRightEnd) {
-          const p = (elapsed - tListenEnd) / turnRightDur;
-          const idx = Math.min(
-            SEQ.turnRight.length - 1,
-            Math.floor(p * SEQ.turnRight.length)
-          );
-          applyFrame(SEQ.turnRight[idx], activeHeight);
-          return;
-        }
-
-        if (elapsed < tStanceEnd) {
-          applyFrame(SEQ.turnRight[SEQ.turnRight.length - 1], activeHeight);
-          return;
-        }
-
-        if (elapsed < tAccelEnd) {
-          const localT = elapsed - tStanceEnd;
-          const p = Math.min(1, localT / ACCEL_DURATION);
-          const easeIn = p * p * (0.4 + 0.6 * p);
-          sprite.x = activeCenterX + (accelEndX - activeCenterX) * easeIn;
-          const idx = Math.min(
-            SEQ.accelRight.length - 1,
-            Math.floor(p * SEQ.accelRight.length)
-          );
-          applyFrame(SEQ.accelRight[idx], activeHeight);
-          syncShadow(0.86 + 0.18 * easeIn, activeScale);
-
-          if (!accelStepFired && idx >= 3) {
-            accelStepFired = true;
-            bootAudio.playStep({
-              foot: "right",
-              intensity: 0.88,
-              pan: calcPan(sprite.x),
-            });
+            return "raf";
           }
-          return;
-        }
 
-        if (elapsed < tTotalEnd) {
-          const p = (elapsed - tAccelEnd) / walkRightDuration;
-          sprite.x = accelEndX + (exitX - accelEndX) * p;
-          const traveled = sprite.x - accelEndX;
-          const frameFloat = traveled / stepPx;
-          const idx = Math.floor(frameFloat) % SEQ.walkRightLoop.length;
-          applyFrame(SEQ.walkRightLoop[idx], activeHeight);
-          syncShadow(0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)), activeScale);
+          if (elapsed < tTotalEnd) {
+            const p = (elapsed - tAccelEnd) / walkRightDuration;
+            const x = accelEndX + (exitX - accelEndX) * p;
+            const traveled = x - accelEndX;
+            const frameFloat = traveled / stepPx;
+            const idx = Math.floor(frameFloat) % SEQ.walkRightLoop.length;
+            applySprite(SEQ.walkRightLoop[idx], x, activeHeight, floorOffset);
+            applyShadow(
+              x,
+              0.92 + 0.14 * Math.abs(Math.cos((idx / 4) * Math.PI)),
+              activeScale
+            );
 
-          const stepIdx = Math.floor(frameFloat / 4);
-          if (stepIdx !== lastWalkRightStep) {
-            lastWalkRightStep = stepIdx;
-            bootAudio.playStep({
-              foot: stepIdx % 2 === 0 ? "left" : "right",
-              intensity: 1,
-              pan: calcPan(sprite.x),
-            });
+            const stepIdx = Math.floor(frameFloat / 4);
+            if (stepIdx !== lastWalkRightStep) {
+              lastWalkRightStep = stepIdx;
+              bootAudio.playStep({
+                foot: stepIdx % 2 === 0 ? "left" : "right",
+                intensity: 1,
+                pan: calcPan(x),
+              });
+            }
+            return "raf";
           }
-          return;
+
+          finishOverlay();
+          return "done";
         }
 
-        sprite.visible = false;
-        if (shadow) shadow.visible = false;
-        app.ticker.remove(onTick);
-        app.ticker.stop();
-        st.tickerFn = null;
-        onCompleteRef.current?.();
-      };
+        let lastRafDrawMs = 0;
 
-      st.tickerFn = onTick;
-      app.canvas.style.display = "block";
-      app.render();
-      app.ticker.add(onTick);
-      app.ticker.start();
-      invoke("show_agent_overlay").catch(() => {});
+        function scheduleNext(mode) {
+          if (cancelled || mode === "done") return;
+          if (mode === "hold") {
+            holdTimer = window.setTimeout(() => {
+              holdTimer = null;
+              if (cancelled) return;
+              const nextMode = stepSimulation(performance.now());
+              scheduleNext(nextMode);
+            }, 120);
+            return;
+          }
+          rafId = window.requestAnimationFrame(onRaf);
+        }
+
+        function onRaf(nowMs) {
+          rafId = null;
+          if (cancelled) return;
+          if (nowMs - lastRafDrawMs < MIN_FRAME_INTERVAL_MS) {
+            rafId = window.requestAnimationFrame(onRaf);
+            return;
+          }
+          lastRafDrawMs = nowMs;
+          const nextMode = stepSimulation(nowMs);
+          scheduleNext(nextMode);
+        }
+
+        rafId = window.requestAnimationFrame(onRaf);
       } catch (err) {
         console.error("CharacterOverlay failed:", err);
         if (!cancelled) {
@@ -656,25 +633,53 @@ export function CharacterOverlay({
 
     return () => {
       cancelled = true;
-      if (retryTimer) window.clearTimeout(retryTimer);
-      if (speakTimer) window.clearTimeout(speakTimer);
-      commsAudio.stopSpeaking();
-      const st = stateRef.current;
-      if (st.app && st.tickerFn) {
-        st.app.ticker.remove(st.tickerFn);
-        st.app.ticker.stop();
-        st.tickerFn = null;
-      }
-      if (st.app?.canvas) {
-        st.app.canvas.style.display = "none";
-      }
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (holdTimer !== null) window.clearTimeout(holdTimer);
+      if (speakTimer !== null) window.clearTimeout(speakTimer);
+      if (closeBubbleTimer !== null) window.clearTimeout(closeBubbleTimer);
+      commsAudio.close();
+      bootAudio.close();
+      imgEl.style.visibility = "hidden";
+      shadowEl.style.visibility = "hidden";
       setBubble((prev) => (prev.visible ? { ...prev, visible: false } : prev));
     };
   }, [isPlaying, runId]);
 
   return (
-    <div className="character-overlay" aria-hidden="true">
-      <div ref={hostRef} className="character-overlay__canvas" />
+    <div ref={stageRef} className="character-overlay" aria-hidden="true">
+      <div
+        ref={shadowRef}
+        style={{
+          position: "absolute",
+          left: 0,
+          bottom: 20,
+          width: 112,
+          height: 20,
+          marginLeft: -56,
+          borderRadius: "50%",
+          background: "rgba(0, 0, 0, 0.22)",
+          pointerEvents: "none",
+          visibility: "hidden",
+          willChange: "transform",
+        }}
+      />
+      <img
+        ref={spriteRef}
+        alt=""
+        draggable={false}
+        style={{
+          position: "absolute",
+          left: 0,
+          bottom: 20,
+          width: "auto",
+          height: BASE_HEIGHT_PX,
+          transformOrigin: "center bottom",
+          pointerEvents: "none",
+          userSelect: "none",
+          visibility: "hidden",
+          willChange: "transform",
+        }}
+      />
       {bubble.visible && (
         <div
           className={`agent-bubble ${bubble.closing ? "is-closing" : ""}`}

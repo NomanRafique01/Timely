@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bell, BellOff, Check, RotateCcw } from "lucide-react";
+import { useTimeFormat } from "../utils/timeFormat";
 import {
   PRAYER_TRADITIONS,
   TRADITION_MAP,

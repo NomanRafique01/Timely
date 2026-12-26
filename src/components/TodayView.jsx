@@ -1,15 +1,13 @@
 import { useState } from "react";
 import { CalendarClock, Check, Clock, Pencil, X } from "lucide-react";
 import { formatRepeatLabel } from "../utils/reminderMessageEngine";
+import { formatClockTime, useTimeFormat } from "../utils/timeFormat";
 
-function formatTime12h(dueAt) {
+function formatTime12h(dueAt, timeFormat) {
   if (!dueAt) return "No time";
   const d = new Date(dueAt);
   if (Number.isNaN(d.getTime())) return "No time";
-  return d.toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatClockTime(d, timeFormat);
 }
 
 export function TodayView({
@@ -19,6 +17,7 @@ export function TodayView({
   onDelete,
 }) {
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [timeFormat] = useTimeFormat();
 
   const todayLabel = new Date().toLocaleDateString(undefined, {
     weekday: "long",
