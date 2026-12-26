@@ -4,7 +4,7 @@ const HIGHLIGHTS = [
   {
     title: "Global Quick Capture",
     description:
-      "Summon floating Quick Reminder (Space + R) and Quick To-Do (Space + L) windows from anywhere on your desktop.",
+      "Summon floating Quick Reminder (Alt + R) and Quick To-Do (Alt + L) windows from anywhere on your desktop.",
   },
   {
     title: "Prayer & Hydration",
@@ -80,7 +80,7 @@ export function AboutView({ onBackToDashboard }) {
           </div>
           <div className="about-meta-item">
             <dt>Hotkeys</dt>
-            <dd>Space + R / Space + L</dd>
+            <dd>Alt + R / Alt + L</dd>
           </div>
           <div className="about-meta-item">
             <dt>Runtime</dt>

@@ -41,7 +41,10 @@ mod win_hook {
     const WM_SYSKEYDOWN: u32 = 0x0104;
     const WM_KEYUP: u32 = 0x0101;
     const WM_SYSKEYUP: u32 = 0x0105;
-    const VK_SPACE: u32 = 0x20;
+    const VK_MENU: u32 = 0x12;
+    const VK_LMENU: u32 = 0xA4;
+    const VK_RMENU: u32 = 0xA5;
+    const LLKHF_ALTDOWN: u32 = 0x20;
     const VK_L: u32 = 0x4C;
     const VK_R: u32 = 0x52;
 
@@ -73,8 +76,9 @@ mod win_hook {
 
             if kb.vk_code == VK_R {
                 if is_down {
-                    let space_held = unsafe { (GetAsyncKeyState(VK_SPACE as i32) as u16 & 0x8000) != 0 };
-                    if space_held && !R_FIRED.swap(true, Ordering::SeqCst) {
+                    let alt_held = unsafe { (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0 }
+                        || (kb.flags & LLKHF_ALTDOWN) != 0;
+                    if alt_held && !R_FIRED.swap(true, Ordering::SeqCst) {
                         if let Some(app) = APP_HANDLE.get() {
                             crate::toggle_quick_add_window(app);
                         }
@@ -85,8 +89,9 @@ mod win_hook {
                 }
             } else if kb.vk_code == VK_L {
                 if is_down {
-                    let space_held = unsafe { (GetAsyncKeyState(VK_SPACE as i32) as u16 & 0x8000) != 0 };
-                    if space_held && !L_FIRED.swap(true, Ordering::SeqCst) {
+                    let alt_held = unsafe { (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0 }
+                        || (kb.flags & LLKHF_ALTDOWN) != 0;
+                    if alt_held && !L_FIRED.swap(true, Ordering::SeqCst) {
                         if let Some(app) = APP_HANDLE.get() {
                             crate::toggle_quick_todo_window(app);
                         }
@@ -95,7 +100,9 @@ mod win_hook {
                 } else if is_up {
                     L_FIRED.store(false, Ordering::SeqCst);
                 }
-            } else if kb.vk_code == VK_SPACE && is_up {
+            } else if (kb.vk_code == VK_MENU || kb.vk_code == VK_LMENU || kb.vk_code == VK_RMENU)
+                && is_up
+            {
                 R_FIRED.store(false, Ordering::SeqCst);
                 L_FIRED.store(false, Ordering::SeqCst);
             }

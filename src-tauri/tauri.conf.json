@@ -14,10 +14,10 @@
       {
         "label": "main",
         "title": "Timely",
-        "width": 1240,
-        "height": 760,
-        "minWidth": 820,
-        "minHeight": 580,
+        "width": 960,
+        "height": 640,
+        "minWidth": 760,
+        "minHeight": 540,
         "resizable": true,
         "center": true,
         "visible": false,
@@ -31,11 +31,27 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "Productivity",
+    "shortDescription": "Local-first desktop reminders & focus companion",
+    "longDescription": "Timely is a calm, local-first desktop reminder, prayer schedule, hydration, and focus companion with global quick capture.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": [
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "sidebarImage": "./windows/installer-sidebar.bmp",
+        "headerImage": "./windows/installer-header.bmp",
+        "installerIcon": "./icons/icon.ico",
+        "installerHooks": "./windows/installer-hooks.nsh",
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

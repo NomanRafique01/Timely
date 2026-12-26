@@ -323,7 +323,9 @@ class CommsAudioEngine {
       });
     }
 
-    const utterance = new SpeechSynthesisUtterance(clean);
+    // Pronounce leading zero in minutes (e.g. 11:09 -> "11 zero 9" instead of "11 oh 9")
+    const spokenText = clean.replace(/\b(\d{1,2}):0([1-9])\b/g, "$1 zero $2");
+    const utterance = new SpeechSynthesisUtterance(spokenText);
     const voice = this._pickAgentVoice();
     if (voice) utterance.voice = voice;
 

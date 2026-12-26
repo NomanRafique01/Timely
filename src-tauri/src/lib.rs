@@ -6,14 +6,65 @@ use scheduler::SchedulerSignal;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl,
-    WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
+    Position, RunEvent, Size, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(1);
 static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
+static START_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
 static PENDING_SUMMON: Mutex<Option<AgentSummonPayload>> = Mutex::new(None);
+
+#[cfg(target_os = "windows")]
+mod single_instance {
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    const SW_RESTORE: i32 = 9;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(
+            lp_mutex_attributes: *mut core::ffi::c_void,
+            b_initial_owner: i32,
+            lp_name: *const u16,
+        ) -> *mut core::ffi::c_void;
+        fn GetLastError() -> u32;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> *mut core::ffi::c_void;
+        fn ShowWindow(h_wnd: *mut core::ffi::c_void, n_cmd_show: i32) -> i32;
+        fn SetForegroundWindow(h_wnd: *mut core::ffi::c_void) -> i32;
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn acquire_or_focus_existing(start_in_background: bool) -> bool {
+        let mutex_name = to_wide("Local\\TimelyDesktopSingleInstanceMutex");
+        unsafe {
+            let handle = CreateMutexW(core::ptr::null_mut(), 1, mutex_name.as_ptr());
+            if !handle.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
+                if !start_in_background {
+                    let title = to_wide("Timely");
+                    let hwnd = FindWindowW(core::ptr::null(), title.as_ptr());
+                    if !hwnd.is_null() {
+                        ShowWindow(hwnd, SW_RESTORE);
+                        SetForegroundWindow(hwnd);
+                    }
+                }
+                return false;
+            }
+            // Keep mutex handle leaked intentionally for the process lifetime
+            let _ = handle;
+        }
+        true
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppInfo {
@@ -39,10 +90,39 @@ fn get_app_info() -> AppInfo {
     }
 }
 
+fn apply_compact_startup_size(win: &tauri::WebviewWindow) {
+    if let Ok(Some(monitor)) = win
+        .current_monitor()
+        .or_else(|_| win.primary_monitor())
+    {
+        let scale = monitor.scale_factor();
+        let safe_scale = if scale > 0.0 { scale } else { 1.0 };
+        let work = monitor.work_area();
+        let work_x = (work.position.x as f64) / safe_scale;
+        let work_y = (work.position.y as f64) / safe_scale;
+        let work_w = (work.size.width as f64) / safe_scale;
+        let work_h = (work.size.height as f64) / safe_scale;
+
+        let min_w = 760.0_f64.min(work_w * 0.92);
+        let min_h = 540.0_f64.min(work_h * 0.92);
+        let w = (work_w * 0.68).clamp(min_w, 1020.0);
+        let h = (work_h * 0.72).clamp(min_h, 680.0);
+        let x = work_x + (work_w - w) * 0.5;
+        let y = work_y + (work_h - h) * 0.5;
+
+        let _ = win.set_size(Size::Logical(LogicalSize::new(w, h)));
+        let _ = win.set_position(Position::Logical(LogicalPosition::new(x, y)));
+    }
+}
+
 #[tauri::command]
 fn show_main_window(app: AppHandle) {
+    if START_IN_BACKGROUND.swap(false, Ordering::SeqCst) {
+        return;
+    }
     if let Some(main_win) = app.get_webview_window("main") {
-        let _ = main_win.center();
+        let _ = main_win.unminimize();
+        apply_compact_startup_size(&main_win);
         let _ = main_win.show();
         let _ = main_win.set_focus();
     }
@@ -325,12 +405,78 @@ fn hide_quick_todo_window(app: AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let start_in_background = std::env::args().any(|arg| arg == "--background");
+    if start_in_background {
+        START_IN_BACKGROUND.store(true, Ordering::SeqCst);
+    }
+
+    #[cfg(target_os = "windows")]
+    if !single_instance::acquire_or_focus_existing(start_in_background) {
+        std::process::exit(0);
+    }
+
     tauri::Builder::default()
         .setup(|app| {
             let signal = SchedulerSignal::new();
             app.manage(signal.clone());
             scheduler::spawn_scheduler(app.handle().clone(), signal.clone());
             hotkey::spawn_space_r_listener(app.handle().clone());
+
+            let show_item = MenuItem::with_id(app, "show", "Open Timely", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+
+            let tray_signal = signal.clone();
+            let _tray = TrayIconBuilder::with_id("timely-tray")
+                .icon(tauri::include_image!("icons/icon.png"))
+                .tooltip("Timely")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "show" => {
+                        START_IN_BACKGROUND.store(false, Ordering::SeqCst);
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.unminimize();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                    "quit" => {
+                        ALLOW_EXIT.store(true, Ordering::SeqCst);
+                        tray_signal.shutdown();
+                        if let Some(overlay) = app.get_webview_window("agent-overlay") {
+                            let _ = overlay.close();
+                        }
+                        if let Some(quick) = app.get_webview_window("quick-add") {
+                            let _ = quick.close();
+                        }
+                        if let Some(quick_todo) = app.get_webview_window("quick-todo") {
+                            let _ = quick_todo.close();
+                        }
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        START_IN_BACKGROUND.store(false, Ordering::SeqCst);
+                        if let Some(window) = tray.app_handle().get_webview_window("main") {
+                            let _ = window.unminimize();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                })
+                .build(app)?;
+
+            if let Some(main_win) = app.get_webview_window("main") {
+                apply_compact_startup_size(&main_win);
+            }
 
             Ok(())
         })
@@ -355,22 +501,9 @@ pub fn run() {
             db::db_clear_history
         ])
         .on_window_event(|window, event| {
-            if window.label() == "main" {
-                if let WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed = event {
-                    ALLOW_EXIT.store(true, Ordering::SeqCst);
-                    if let Some(signal) = window.app_handle().try_state::<SchedulerSignal>() {
-                        signal.shutdown();
-                    }
-                    if let Some(overlay) = window.app_handle().get_webview_window("agent-overlay") {
-                        let _ = overlay.close();
-                    }
-                    if let Some(quick) = window.app_handle().get_webview_window("quick-add") {
-                        let _ = quick.close();
-                    }
-                    if let Some(quick_todo) = window.app_handle().get_webview_window("quick-todo") {
-                        let _ = quick_todo.close();
-                    }
-                }
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
             }
         })
         .build(tauri::generate_context!())

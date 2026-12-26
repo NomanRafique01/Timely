@@ -434,11 +434,11 @@ export function DashboardHero({
             <span className="hero-hotkeys-footer__label">Shortcuts</span>
             <div className="hero-hotkeys-footer__list">
               <span className="hero-hotkey-item">
-                <kbd>Space + R</kbd>
+                <kbd>Alt + R</kbd>
                 <span>Quick Reminder</span>
               </span>
               <span className="hero-hotkey-item">
-                <kbd>Space + L</kbd>
+                <kbd>Alt + L</kbd>
                 <span>Quick To-Do</span>
               </span>
               <span className="hero-hotkey-item">
