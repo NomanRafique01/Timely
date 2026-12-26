@@ -157,6 +157,42 @@ export function buildReminderSpokenMessage(reminder, referenceDate = null) {
 }
 
 /**
+ * Formats a repeat rule into a concise human-readable label.
+ */
+export function formatRepeatLabel(repeat) {
+  if (!repeat || repeat === "none") return "";
+  if (repeat === "daily") return "Daily";
+  if (repeat === "weekdays") return "Weekdays";
+  if (repeat === "weekly") return "Weekly";
+
+  if (repeat.startsWith("every:")) {
+    const [, rawCount, unit] = repeat.split(":");
+    const count = Math.max(1, parseInt(rawCount, 10) || 1);
+    const singular = {
+      minutes: "min",
+      hours: "hr",
+      days: "day",
+      weeks: "wk",
+      months: "mo",
+    }[unit] || unit;
+    return count === 1 ? `Every ${singular}` : `Every ${count} ${singular}s`;
+  }
+
+  if (repeat.startsWith("days:")) {
+    const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const days = repeat
+      .slice(5)
+      .split(",")
+      .map((d) => parseInt(d, 10))
+      .filter((d) => d >= 0 && d <= 6);
+    if (days.length === 0) return "Custom";
+    return days.map((d) => names[d]).join(", ");
+  }
+
+  return repeat;
+}
+
+/**
  * Computes the next `dueAt` string ("YYYY-MM-DDTHH:mm") for repeating reminders.
  * Returns null when `repeat === "none"`.
  */
@@ -169,22 +205,51 @@ export function computeNextDueAt(dueAt, repeat) {
   const next = new Date(base.getTime());
   const now = Date.now();
 
-  const advanceOnce = (d) => {
-    if (repeat === "weekly") {
-      d.setDate(d.getDate() + 7);
-    } else if (repeat === "weekdays") {
+  let advanceOnce = (d) => {
+    d.setDate(d.getDate() + 1);
+  };
+
+  if (repeat === "weekly") {
+    advanceOnce = (d) => d.setDate(d.getDate() + 7);
+  } else if (repeat === "weekdays") {
+    advanceOnce = (d) => {
       do {
         d.setDate(d.getDate() + 1);
       } while (d.getDay() === 0 || d.getDay() === 6);
-    } else {
-      d.setDate(d.getDate() + 1);
+    };
+  } else if (repeat.startsWith("every:")) {
+    const [, rawCount, unit] = repeat.split(":");
+    const count = Math.max(1, parseInt(rawCount, 10) || 1);
+    advanceOnce = (d) => {
+      if (unit === "minutes") d.setMinutes(d.getMinutes() + count);
+      else if (unit === "hours") d.setHours(d.getHours() + count);
+      else if (unit === "weeks") d.setDate(d.getDate() + count * 7);
+      else if (unit === "months") d.setMonth(d.getMonth() + count);
+      else d.setDate(d.getDate() + count);
+    };
+  } else if (repeat.startsWith("days:")) {
+    const targetDays = new Set(
+      repeat
+        .slice(5)
+        .split(",")
+        .map((n) => parseInt(n, 10))
+        .filter((n) => n >= 0 && n <= 6)
+    );
+    if (targetDays.size > 0) {
+      advanceOnce = (d) => {
+        let safety = 0;
+        do {
+          d.setDate(d.getDate() + 1);
+          safety++;
+        } while (!targetDays.has(d.getDay()) && safety < 8);
+      };
     }
-  };
+  }
 
   advanceOnce(next);
-  // If the app was closed for multiple days, advance into the future
+  // If the app was closed for multiple intervals, advance into the future
   let guard = 0;
-  while (next.getTime() <= now && guard < 366) {
+  while (next.getTime() <= now && guard < 1000) {
     advanceOnce(next);
     guard++;
   }
