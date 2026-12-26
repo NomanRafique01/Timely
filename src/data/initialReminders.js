@@ -1,14 +1,21 @@
 const now = new Date();
 
+function toLocalDateTime(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate()
+  )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function offsetMinutes(mins) {
-  return new Date(now.getTime() + mins * 60 * 1000).toISOString().slice(0, 16);
+  return toLocalDateTime(new Date(now.getTime() + mins * 60 * 1000));
 }
 
 function offsetDaysAt(days, hour, minute) {
   const d = new Date(now);
   d.setDate(d.getDate() + days);
   d.setHours(hour, minute, 0, 0);
-  return d.toISOString().slice(0, 16);
+  return toLocalDateTime(d);
 }
 
 export const INITIAL_REMINDERS = [

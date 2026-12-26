@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { INITIAL_REMINDERS } from "../data/initialReminders";
 
 const STORAGE_KEY = "timely.reminders.v1";
@@ -40,6 +41,7 @@ export function useReminders() {
   });
 
   const dbHydratedRef = useRef(false);
+  const skipNextDbSaveRef = useRef(false);
 
   // Hydrate from local SQLite database on mount
   useEffect(() => {
@@ -50,6 +52,7 @@ export function useReminders() {
         const rows = await invoke("db_load_reminders");
         if (!active) return;
         if (Array.isArray(rows) && rows.length > 0) {
+          skipNextDbSaveRef.current = true;
           setReminders(rows);
         } else {
           // Seed SQLite with current reminders on first run
@@ -72,8 +75,33 @@ export function useReminders() {
     }
 
     hydrateFromSqlite();
+
+    let unlisten = null;
+    listen("reminders-updated", () => {
+      invoke("db_load_reminders")
+        .then((rows) => {
+          if (active && Array.isArray(rows)) {
+            skipNextDbSaveRef.current = true;
+            setReminders(rows);
+          }
+        })
+        .catch(() => {});
+      invoke("db_get_history", { limit: 120 })
+        .then((logs) => {
+          if (active && Array.isArray(logs)) {
+            setHistory(logs);
+          }
+        })
+        .catch(() => {});
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
+      if (unlisten) unlisten();
     };
   }, []);
 
@@ -83,6 +111,10 @@ export function useReminders() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(reminders));
     } catch {
       // Ignore storage quota errors
+    }
+    if (skipNextDbSaveRef.current) {
+      skipNextDbSaveRef.current = false;
+      return;
     }
     if (dbHydratedRef.current) {
       invoke("db_save_reminders", { reminders }).catch(() => {});
@@ -133,7 +165,8 @@ export function useReminders() {
 
   const createReminder = useCallback(
     (initialTitle = "Untitled reminder") => {
-      const cleanTitle = initialTitle.trim() || "Untitled reminder";
+      const raw = typeof initialTitle === "string" ? initialTitle : "";
+      const cleanTitle = raw.trim() || "Untitled reminder";
       const defaultDue = toLocalDateTimeString(
         new Date(Date.now() + 60 * 60 * 1000)
       );
