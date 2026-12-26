@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/NomanRafique01/Timely/releases/tag/v0.1.0">
+  <a href="https://github.com/NomanRafique01/Timely/releases/tag/v_0.1.0">
     <img src="https://img.shields.io/badge/pre--release-v0.1.0-18181b?style=flat-square" alt="Pre-release v0.1.0"/>
   </a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-18181b?style=flat-square&logo=windows&logoColor=white" alt="Platform: Windows x64"/>
@@ -21,8 +21,8 @@
 </p>
 
 <p align="center">
-  <a href="#download">
-    <img src="https://img.shields.io/badge/Download-Pre--Release%20v0.1.0-18181b?style=for-the-badge&logo=windows&logoColor=white&labelColor=27272a" alt="Download pre-release"/>
+  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64-setup.exe">
+    <img src="https://img.shields.io/badge/Download-Pre--Release%20v0.1.0-18181b?style=for-the-badge&logo=windows&logoColor=white&labelColor=27272a" alt="Download pre-release setup installer"/>
   </a>
   <a href="#features">
     <img src="https://img.shields.io/badge/Explore-Features-52525b?style=for-the-badge&labelColor=27272a" alt="Explore features"/>
@@ -62,21 +62,24 @@ Cloud reminder apps lock your personal routines behind accounts, background brow
 > **Pre-Release (`v0.1.0`):** Timely is currently in its initial Windows x64 pre-release. All core local-first features, global quick capture, and the background agent are ready to use.
 
 <p align="center">
-  <a href="https://github.com/NomanRafique01/Timely/releases/download/v0.1.0/Timely_0.1.0_x64-setup.exe">
+  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64-setup.exe">
     <img src="assets/btn-download-v0.1.0.svg" width="280" height="76" alt="Download Timely v0.1.0 Pre-Release for Windows x64"/>
   </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/NomanRafique01/Timely/releases/tag/v0.1.0">
-    <img src="https://img.shields.io/badge/Pre--Release%20Notes-v0.1.0-18181b?style=for-the-badge&logo=github&logoColor=white&labelColor=27272a" alt="Pre-release notes"/>
+  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64-setup.exe">
+    <img src="https://img.shields.io/badge/Download-Setup%20(.exe)-18181b?style=for-the-badge&logo=windows&logoColor=white&labelColor=27272a" alt="Download Setup (.exe)"/>
   </a>
-  <a href="https://github.com/NomanRafique01/Timely/releases">
-    <img src="https://img.shields.io/badge/All%20Releases-GitHub-52525b?style=for-the-badge&logo=github&logoColor=white&labelColor=27272a" alt="All releases"/>
+  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64_en-US.msi">
+    <img src="https://img.shields.io/badge/Download-MSI%20(.msi)-3f3f46?style=for-the-badge&logo=windows&logoColor=white&labelColor=27272a" alt="Download MSI (.msi)"/>
+  </a>
+  <a href="https://github.com/NomanRafique01/Timely/releases/tag/v_0.1.0">
+    <img src="https://img.shields.io/badge/Pre--Release%20Notes-v0.1.0-52525b?style=for-the-badge&logo=github&logoColor=white&labelColor=27272a" alt="Pre-release notes"/>
   </a>
 </p>
 
-The current pre-release is available on the [releases page](https://github.com/NomanRafique01/Timely/releases/tag/v0.1.0). The Windows setup installer (`Timely_0.1.0_x64-setup.exe`, ~7.9 MB) installs at the current-user level with no administrator prompt required.
+The current pre-release is available on the [releases page](https://github.com/NomanRafique01/Timely/releases/tag/v_0.1.0). The Windows setup installer (`Timely_0.1.0_x64-setup.exe`, ~7.9 MB) installs at the current-user level with no administrator prompt required.
 
 ## Features
 
@@ -107,8 +110,8 @@ Pre-built packages are available for 64-bit Windows (`v0.1.0` pre-release).
 
 | Package | Description | Download |
 |---|---|---|
-| **Setup Installer** (`.exe`) | Recommended user-level setup wizard with Start Menu entry, optional desktop shortcut, and uninstaller (~7.9 MB) | [Download](https://github.com/NomanRafique01/Timely/releases/download/v0.1.0/Timely_0.1.0_x64-setup.exe) |
-| **MSI Package** (`.msi`) | Standard Windows Installer package (~9.2 MB) | [Download](https://github.com/NomanRafique01/Timely/releases/download/v0.1.0/Timely_0.1.0_x64_en-US.msi) |
+| **Setup Installer** (`.exe`) | Recommended user-level setup wizard with Start Menu entry, optional desktop shortcut, and uninstaller (~7.9 MB) | [Download](https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64-setup.exe) |
+| **MSI Package** (`.msi`) | Standard Windows Installer package (~9.2 MB) | [Download](https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64_en-US.msi) |
 
 ## Global Hotkeys
 
