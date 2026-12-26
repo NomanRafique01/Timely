@@ -12,6 +12,7 @@ import {
   Plus,
   Tag,
   X,
+  Info,
 } from "lucide-react";
 
 const NAV_ITEMS = [
@@ -160,6 +161,24 @@ export function NavRail({
           })}
         </div>
       </nav>
+
+      <footer className="nav-rail__footer">
+        <button
+          type="button"
+          className={`nav-rail__item ${
+            activeView === "about" && !activeTag ? "is-active" : ""
+          }`}
+          onClick={() => {
+            onSelectTag(null);
+            onSelectView("about");
+          }}
+          title="About"
+          aria-current={activeView === "about" && !activeTag ? "page" : undefined}
+        >
+          <Info size={17} strokeWidth={1.75} className="nav-rail__icon" />
+          <span className="nav-rail__label">About</span>
+        </button>
+      </footer>
     </aside>
   );
 }
