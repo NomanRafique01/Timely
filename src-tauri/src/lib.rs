@@ -81,6 +81,19 @@ struct AgentSummonPayload {
     message: String,
 }
 
+fn shutdown_and_exit(app: &AppHandle) {
+    ALLOW_EXIT.store(true, Ordering::SeqCst);
+    if let Some(signal) = app.try_state::<SchedulerSignal>() {
+        signal.shutdown();
+    }
+    for label in ["agent-overlay", "quick-add", "quick-todo"] {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.close();
+        }
+    }
+    app.exit(0);
+}
+
 #[tauri::command]
 fn get_app_info() -> AppInfo {
     AppInfo {
@@ -152,12 +165,19 @@ fn summon_agent_overlay_inner(app: &AppHandle, scale: f64, message: String) -> R
     if let Some(overlay) = app.get_webview_window("agent-overlay") {
         if let Some(monitor) = target_monitor {
             let area = monitor.work_area();
-            let _ = overlay.set_position(PhysicalPosition::new(area.position.x, area.position.y));
-            let _ = overlay.set_size(PhysicalSize::new(area.size.width, area.size.height));
+            let scale_factor = monitor.scale_factor().max(1.0);
+            let overlay_h = ((area.size.height as f64) * 0.56)
+                .round()
+                .max(480.0 * scale_factor)
+                .min(area.size.height as f64) as u32;
+            let overlay_y = area.position.y + (area.size.height as i32 - overlay_h as i32);
+            let _ = overlay.set_position(PhysicalPosition::new(area.position.x, overlay_y));
+            let _ = overlay.set_size(PhysicalSize::new(area.size.width, overlay_h));
         }
         let _ = overlay.set_ignore_cursor_events(true);
         let _ = overlay.set_always_on_top(true);
         let _ = overlay.show();
+        let _ = overlay.set_ignore_cursor_events(true);
         overlay
             .emit("agent-summon", payload)
             .map_err(|e| e.to_string())?;
@@ -186,16 +206,17 @@ fn summon_agent_overlay_inner(app: &AppHandle, scale: f64, message: String) -> R
 
     if let Some(monitor) = target_monitor {
         let area = monitor.work_area();
-        let scale_factor = monitor.scale_factor();
+        let scale_factor = monitor.scale_factor().max(1.0);
         let logical_w = area.size.width as f64 / scale_factor;
-        let logical_h = area.size.height as f64 / scale_factor;
+        let full_logical_h = area.size.height as f64 / scale_factor;
+        let overlay_h = (full_logical_h * 0.56).max(480.0).min(full_logical_h);
         let logical_x = area.position.x as f64 / scale_factor;
-        let logical_y = area.position.y as f64 / scale_factor;
+        let logical_y = (area.position.y as f64 / scale_factor) + (full_logical_h - overlay_h);
         builder = builder
             .position(logical_x, logical_y)
-            .inner_size(logical_w, logical_h);
+            .inner_size(logical_w, overlay_h);
     } else {
-        builder = builder.inner_size(1280.0, 720.0);
+        builder = builder.inner_size(1280.0, 520.0);
     }
 
     let overlay = builder.build().map_err(|e| e.to_string())?;
@@ -211,6 +232,7 @@ fn show_agent_overlay(app: AppHandle) {
         let _ = overlay.set_ignore_cursor_events(true);
         let _ = overlay.set_always_on_top(true);
         let _ = overlay.show();
+        let _ = overlay.set_ignore_cursor_events(true);
     }
 }
 
@@ -222,7 +244,7 @@ pub fn summon_agent_overlay_from_scheduler(app: &AppHandle, scale: f64, message:
 }
 
 #[tauri::command]
-async fn summon_agent_overlay(app: tauri::AppHandle, scale: f64, message: String) -> Result<u64, String> {
+fn summon_agent_overlay(app: tauri::AppHandle, scale: f64, message: String) -> Result<u64, String> {
     summon_agent_overlay_inner(&app, scale, message)
 }
 
@@ -233,8 +255,8 @@ fn hide_agent_overlay(app: tauri::AppHandle) {
     }
     if let Some(overlay) = app.get_webview_window("agent-overlay") {
         let _ = overlay.set_ignore_cursor_events(true);
+        let _ = overlay.set_always_on_top(false);
         let _ = overlay.hide();
-        let _ = overlay.close();
     }
 }
 
@@ -426,7 +448,6 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
 
-            let tray_signal = signal.clone();
             let _tray = TrayIconBuilder::with_id("timely-tray")
                 .icon(tauri::include_image!("icons/icon.png"))
                 .tooltip("Timely")
@@ -442,18 +463,7 @@ pub fn run() {
                         }
                     }
                     "quit" => {
-                        ALLOW_EXIT.store(true, Ordering::SeqCst);
-                        tray_signal.shutdown();
-                        if let Some(overlay) = app.get_webview_window("agent-overlay") {
-                            let _ = overlay.close();
-                        }
-                        if let Some(quick) = app.get_webview_window("quick-add") {
-                            let _ = quick.close();
-                        }
-                        if let Some(quick_todo) = app.get_webview_window("quick-todo") {
-                            let _ = quick_todo.close();
-                        }
-                        app.exit(0);
+                        shutdown_and_exit(app);
                     }
                     _ => {}
                 })
@@ -502,7 +512,14 @@ pub fn run() {
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
+                if ALLOW_EXIT.load(Ordering::SeqCst) {
+                    return;
+                }
                 api.prevent_close();
+                if window.label() == "agent-overlay" {
+                    let _ = window.set_always_on_top(false);
+                    let _ = window.set_ignore_cursor_events(true);
+                }
                 let _ = window.hide();
             }
         })
