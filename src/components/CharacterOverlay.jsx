@@ -122,6 +122,7 @@ export function CharacterOverlay({
     shadow: null,
     textures: null,
     tickerFn: null,
+    initPromise: null,
     destroyed: false,
   });
 
@@ -129,30 +130,32 @@ export function CharacterOverlay({
   messageRef.current = message;
   onCompleteRef.current = onComplete;
 
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-
+  async function ensurePixiReady() {
     const st = stateRef.current;
-    st.destroyed = false;
-    let appInstance = null;
+    if (st.app && st.sprite && st.textures) return st;
+    if (st.initPromise) return st.initPromise;
 
-    async function setup() {
+    const host = hostRef.current;
+    if (!host) return null;
+
+    st.initPromise = (async () => {
       const app = new Application();
       await app.init({
         resizeTo: window,
         backgroundAlpha: 0,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        antialias: false,
+        resolution: Math.min(window.devicePixelRatio || 1, 1.5),
         autoDensity: true,
+        powerPreference: "low-power",
+        autoStart: false,
       });
 
       if (st.destroyed) {
         app.destroy(true, { children: true });
-        return;
+        return null;
       }
 
-      appInstance = app;
+      app.ticker.stop();
       app.canvas.style.display = "block";
       app.canvas.style.width = "100%";
       app.canvas.style.height = "100%";
@@ -162,21 +165,7 @@ export function CharacterOverlay({
       const loaded = await Assets.load(ALL_URLS);
       if (st.destroyed) {
         app.destroy(true, { children: true });
-        return;
-      }
-
-      // Pre-upload all textures to GPU so frame swaps never hitch mid-animation
-      if (app.renderer?.prepare?.upload) {
-        try {
-          await app.renderer.prepare.upload(Object.values(loaded));
-        } catch {
-          // Ignore if renderer prepare is unavailable
-        }
-      }
-
-      if (st.destroyed) {
-        app.destroy(true, { children: true });
-        return;
+        return null;
       }
 
       const shadow = new Graphics();
@@ -194,9 +183,15 @@ export function CharacterOverlay({
       st.sprite = sprite;
       st.shadow = shadow;
       st.textures = loaded;
-    }
+      return st;
+    })();
 
-    setup();
+    return st.initPromise;
+  }
+
+  useEffect(() => {
+    const st = stateRef.current;
+    st.destroyed = false;
 
     return () => {
       st.destroyed = true;
@@ -204,13 +199,15 @@ export function CharacterOverlay({
         st.app.ticker.remove(st.tickerFn);
         st.tickerFn = null;
       }
-      if (appInstance) {
-        appInstance.destroy(true, { children: true });
+      if (st.app) {
+        st.app.ticker.stop();
+        st.app.destroy(true, { children: true });
       }
       st.app = null;
       st.sprite = null;
       st.shadow = null;
       st.textures = null;
+      st.initPromise = null;
     };
   }, []);
 
@@ -243,11 +240,12 @@ export function CharacterOverlay({
       sprite.scale.set(finalHeight / tex.height);
     }
 
-    function startSequence() {
+    async function startSequence() {
+      try {
       if (cancelled) return;
-      const st = stateRef.current;
-      if (!st.app || !st.sprite || !st.textures) {
-        retryTimer = window.setTimeout(startSequence, 60);
+      const st = await ensurePixiReady();
+      if (cancelled || !st || !st.app || !st.sprite || !st.textures) {
+        if (!cancelled) onCompleteRef.current?.();
         return;
       }
 
@@ -632,12 +630,20 @@ export function CharacterOverlay({
         sprite.visible = false;
         if (shadow) shadow.visible = false;
         app.ticker.remove(onTick);
+        app.ticker.stop();
         st.tickerFn = null;
         onCompleteRef.current?.();
       };
 
       st.tickerFn = onTick;
       app.ticker.add(onTick);
+      app.ticker.start();
+      } catch (err) {
+        console.error("CharacterOverlay failed:", err);
+        if (!cancelled) {
+          onCompleteRef.current?.();
+        }
+      }
     }
 
     startSequence();
@@ -650,6 +656,7 @@ export function CharacterOverlay({
       const st = stateRef.current;
       if (st.app && st.tickerFn) {
         st.app.ticker.remove(st.tickerFn);
+        st.app.ticker.stop();
         st.tickerFn = null;
       }
       setBubble((prev) => (prev.visible ? { ...prev, visible: false } : prev));
