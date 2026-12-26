@@ -7,6 +7,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { formatRepeatLabel } from "../utils/reminderMessageEngine";
 
 function formatDueLabel(dueAt) {
   if (!dueAt) return "No schedule";
@@ -175,7 +176,13 @@ export function StatusArchiveView({
         ) : (
           <div className="archive-list" role="list">
             {reminders.map((item) => (
-              <div key={item.id} role="listitem" className="archive-row">
+              <div
+                key={item.id}
+                role="listitem"
+                className={`archive-row ${
+                  item.priority === "high" && isSnoozed ? "is-high-priority" : ""
+                }`}
+              >
                 <div className="archive-row__main">
                   <div className="archive-row__title-line">
                     <span
@@ -185,13 +192,6 @@ export function StatusArchiveView({
                     >
                       {item.title}
                     </span>
-                    {item.priority === "high" && isSnoozed && (
-                      <span
-                        className="priority-dot"
-                        title="High priority"
-                        aria-label="High priority"
-                      />
-                    )}
                   </div>
 
                   <div className="archive-row__meta tabular-nums">
@@ -207,7 +207,9 @@ export function StatusArchiveView({
                     )}
 
                     {item.repeat && item.repeat !== "none" && (
-                      <span className="meta-text">{item.repeat}</span>
+                      <span className="meta-text">
+                        {formatRepeatLabel(item.repeat)}
+                      </span>
                     )}
 
                     {item.tag && <span className="meta-text">#{item.tag}</span>}

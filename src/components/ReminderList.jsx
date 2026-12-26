@@ -10,6 +10,7 @@ import {
   Pencil,
   X,
 } from "lucide-react";
+import { formatRepeatLabel } from "../utils/reminderMessageEngine";
 
 function formatDueLabel(dueAt) {
   if (!dueAt) return "No schedule";
@@ -268,6 +269,7 @@ export function ReminderList({
             const isSelected = item.id === selectedId;
             const overdue = isOverdue(item.dueAt, item.status);
             const done = item.status === "done";
+            const isHigh = item.priority === "high" && !done;
 
             return (
               <div
@@ -275,7 +277,7 @@ export function ReminderList({
                 role="listitem"
                 className={`reminder-row ${isSelected ? "is-selected" : ""} ${
                   done ? "is-done" : ""
-                }`}
+                } ${isHigh ? "is-high-priority" : ""}`}
                 onClick={() => onSelect(item.id)}
               >
                 <button
@@ -297,13 +299,6 @@ export function ReminderList({
                 <div className="reminder-row__body">
                   <div className="reminder-row__top">
                     <span className="reminder-row__title">{item.title}</span>
-                    {item.priority === "high" && !done && (
-                      <span
-                        className="priority-dot"
-                        title="High priority"
-                        aria-label="High priority"
-                      />
-                    )}
                   </div>
 
                   <div className="reminder-row__meta">
@@ -321,7 +316,9 @@ export function ReminderList({
                     </span>
 
                     {item.repeat !== "none" && (
-                      <span className="meta-text">{item.repeat}</span>
+                      <span className="meta-text">
+                        {formatRepeatLabel(item.repeat)}
+                      </span>
                     )}
 
                     {item.tag && <span className="meta-text">#{item.tag}</span>}
