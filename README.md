@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon.png" width="160" height="160" alt="Timely logo"/>
+  <img src="public/icon.png?v=2" width="160" height="160" alt="Timely logo"/>
 </p>
 
 <h1 align="center">Timely</h1>
