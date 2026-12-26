@@ -19,10 +19,10 @@ export function useReminders() {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch {
-      // Fallback to initial seed
+      // Fallback to empty list
     }
     return INITIAL_REMINDERS;
   });
@@ -54,8 +54,8 @@ export function useReminders() {
         if (Array.isArray(rows) && rows.length > 0) {
           skipNextDbSaveRef.current = true;
           setReminders(rows);
-        } else {
-          // Seed SQLite with current reminders on first run
+        } else if (reminders.length > 0) {
+          // Persist existing local reminders if SQLite is empty
           await invoke("db_save_reminders", { reminders }).catch(() => {});
         }
       } catch {
@@ -164,22 +164,25 @@ export function useReminders() {
   }, []);
 
   const createReminder = useCallback(
-    (initialTitle = "Untitled reminder") => {
-      const raw = typeof initialTitle === "string" ? initialTitle : "";
-      const cleanTitle = raw.trim() || "Untitled reminder";
+    (initial = "Untitled reminder") => {
+      const data =
+        initial && typeof initial === "object"
+          ? initial
+          : { title: typeof initial === "string" ? initial : "" };
+      const cleanTitle = (data.title || "").trim() || "Untitled reminder";
       const defaultDue = toLocalDateTimeString(
-        new Date(Date.now() + 60 * 60 * 1000)
+        new Date(Date.now() + 15 * 60 * 1000)
       );
       const newItem = {
         id: `rem-${Date.now()}`,
         title: cleanTitle,
-        notes: "",
-        spokenMessage: "",
-        dueAt: defaultDue,
-        repeat: "none",
-        priority: "normal",
-        status: "scheduled",
-        tag: "General",
+        notes: data.notes || "",
+        spokenMessage: data.spokenMessage || "",
+        dueAt: data.dueAt || defaultDue,
+        repeat: data.repeat || "none",
+        priority: data.priority || "normal",
+        status: data.status || "scheduled",
+        tag: (data.tag || "").trim() || "General",
       };
       setReminders((prev) => [newItem, ...prev]);
       logHistory({
