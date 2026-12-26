@@ -6,7 +6,6 @@ import {
   Compass,
   Droplets,
   ListTodo,
-  Play,
   Plus,
 } from "lucide-react";
 import { AgentSilo } from "./AgentSilo";
@@ -87,6 +86,48 @@ function formatDueShort(iso) {
   return `${dateStr}, ${timeStr}`;
 }
 
+function LiveClock() {
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    let timerId = null;
+
+    const start = () => {
+      if (timerId !== null) return;
+      setNow(new Date());
+      timerId = window.setInterval(() => setNow(new Date()), 1000);
+    };
+
+    const stop = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+
+    if (!document.hidden) start();
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  const timeStamp = now.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+
+  return <div className="hero-banner__clock tabular-nums">{timeStamp}</div>;
+}
+
 export function DashboardHero({
   summary,
   counts,
@@ -111,10 +152,6 @@ export function DashboardHero({
       day: "numeric",
     })
     .toUpperCase();
-  const timeStamp = now.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 
   const { greeting, phase } = getTimePhase(now);
 
@@ -201,19 +238,11 @@ export function DashboardHero({
               >
                 <span>View All ({counts.all})</span>
               </button>
-              <button
-                type="button"
-                className="btn-secondary hero-banner__btn"
-                onClick={() => onTriggerAgent?.()}
-              >
-                <Play size={12} strokeWidth={2.2} />
-                <span>Summon Agent</span>
-              </button>
             </div>
           </div>
 
           <div className="hero-banner__chrono" aria-label="Current time and next deadline">
-            <div className="hero-banner__clock tabular-nums">{timeStamp}</div>
+            <LiveClock />
             <div className="hero-banner__date">
               <span>{dateStamp}</span>
               <span className="hero-banner__chrono-sep" aria-hidden="true">
