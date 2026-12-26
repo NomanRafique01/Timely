@@ -1,5 +1,6 @@
 import {
   LayoutDashboard,
+  Compass,
   Inbox,
   CalendarClock,
   CalendarDays,
@@ -11,6 +12,7 @@ import {
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "prayers", label: "Prayers", icon: Compass },
   { id: "all", label: "All Reminders", icon: Inbox },
   { id: "today", label: "Today", icon: CalendarClock },
   { id: "upcoming", label: "Upcoming", icon: CalendarDays },
