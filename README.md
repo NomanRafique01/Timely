@@ -6,7 +6,8 @@
 
 ## Table of Contents
 
-- [Why Timely](#why-timely)
+- [What is Timely?](#what-is-timely)
+- [Demo](#demo)
 - [Screenshots](#screenshots)
 - [Features](#features)
 - [How the Desktop Agent Works](#how-the-desktop-agent-works)
@@ -19,18 +20,17 @@
 - [Project Structure](#project-structure)
 - [Building the Installer](#building-the-installer)
 
-## Why Timely
+## What is Timely?
 
-Cloud reminder apps lock your personal routines behind accounts, background browser tabs, and recurring subscriptions. Timely takes the opposite approach:
+**Timely** is a local-first Windows desktop companion that brings your reminders to life: when a reminder is due, **an animated agent appears right on top of your screen** — walking in, keying his tactical headset, and speaking your reminder aloud with word-synced captions — even when you're working in another app or have the main window closed to the system tray.
 
-| | Cloud reminder apps | **Timely** |
-|---|---|---|
-| Where data lives | Remote servers | **Your own SQLite database** |
-| Privacy | Synced to third-party clouds | **Zero uploads, zero telemetry** |
-| Accounts / sign-ups | Required | **Never** |
-| Internet required | Usually | **No — 100% offline** |
-| Background overhead | Heavy browser/Electron tabs | **Zero-CPU Condvar scheduler &amp; OS hook** |
-| Quick capture | Requires switching windows | **Global `Alt + R` &amp; `Alt + L` anywhere** |
+Everything runs **100% offline** on your own machine with local SQLite storage, global quick-capture hotkeys (`Alt + R` and `Alt + L`), daily prayer schedules, hydration alerts, and a to-do list — with zero cloud accounts, zero telemetry, and zero background CPU waste.
+
+## Demo
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Timely Desktop Agent in Action" width="100%"/>
+</p>
 
 ## Screenshots
 
