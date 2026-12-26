@@ -270,13 +270,10 @@ export const TRADITION_MAP = Object.fromEntries(
   PRAYER_TRADITIONS.map((t) => [t.id, t])
 );
 
+import { formatTimeString } from "../utils/timeFormat";
+
 export function formatTime12h(timeStr) {
-  const [rawH, rawM] = (timeStr || "06:00").split(":").map(Number);
-  const h = Number.isFinite(rawH) ? rawH : 6;
-  const m = Number.isFinite(rawM) ? rawM : 0;
-  const suffix = h >= 12 ? "PM" : "AM";
-  const hour12 = h % 12 === 0 ? 12 : h % 12;
-  return `${hour12}:${String(m).padStart(2, "0")} ${suffix}`;
+  return formatTimeString(timeStr);
 }
 
 export function buildPrayerAlertMessage(prayer, timeStr, leadMinutes = 0) {
