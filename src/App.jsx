@@ -26,8 +26,6 @@ import {
   buildWaterAlertMessage,
   loadInitialWaterState,
 } from "./components/WaterSection";
-import { bootAudio } from "./utils/bootAudio";
-import { commsAudio } from "./utils/commsAudio";
 import {
   buildReminderSpokenMessage,
   computeNextDueAt,
@@ -43,6 +41,14 @@ const VIEW_TITLES = {
   done: "Completed",
   about: "About",
 };
+
+function defaultFutureDueAt(offsetMinutes = 15) {
+  const d = new Date(Date.now() + offsetMinutes * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(
+    d.getDate()
+  )}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 function formatNextCountdown(reminders) {
   const upcoming = reminders
@@ -73,8 +79,6 @@ function AgentOverlayWindow() {
 
     const trigger = (payload) => {
       if (!payload) return;
-      bootAudio.unlock();
-      commsAudio.unlock();
       setState({
         playing: true,
         runId: payload.runId || Date.now(),
@@ -100,8 +104,6 @@ function AgentOverlayWindow() {
   }, []);
 
   const handleComplete = () => {
-    bootAudio.suspend();
-    commsAudio.suspend();
     setState((prev) => ({ ...prev, playing: false }));
     invoke("hide_agent_overlay").catch(() => {});
   };
@@ -109,8 +111,6 @@ function AgentOverlayWindow() {
   useEffect(() => {
     if (!state.playing) return;
     const guardId = window.setTimeout(() => {
-      bootAudio.suspend();
-      commsAudio.suspend();
       setState((prev) => ({ ...prev, playing: false }));
       invoke("hide_agent_overlay").catch(() => {});
     }, 25000);
@@ -189,6 +189,7 @@ function MainApp() {
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState(() => reminders[0]?.id ?? null);
+  const [draftReminder, setDraftReminder] = useState(null);
   const [recentlyCompletedIds, setRecentlyCompletedIds] = useState(() => new Set());
   const [todoCount, setTodoCount] = useState(loadActiveTodoCount);
   const [waterState, setWaterState] = useState(loadInitialWaterState);
@@ -215,6 +216,12 @@ function MainApp() {
 
   useEffect(() => {
     invoke("show_main_window").catch(() => {});
+    const syncVisibilityClass = () => {
+      document.documentElement.classList.toggle("is-window-hidden", document.hidden);
+    };
+    syncVisibilityClass();
+    document.addEventListener("visibilitychange", syncVisibilityClass);
+
     let unlistenTodos = null;
     listen("todos-updated", () => {
       setTodoCount(loadActiveTodoCount());
@@ -231,6 +238,7 @@ function MainApp() {
         // Running in browser Vite preview without Tauri shell
       });
     return () => {
+      document.removeEventListener("visibilitychange", syncVisibilityClass);
       if (unlistenTodos) unlistenTodos();
     };
   }, []);
@@ -434,24 +442,37 @@ function MainApp() {
   }, [reminders, activeView, activeTag, priorityFilter, searchQuery, recentlyCompletedIds]);
 
   const selectedReminder = useMemo(
-    () => reminders.find((r) => r.id === selectedId) ?? null,
-    [reminders, selectedId]
+    () =>
+      draftReminder ??
+      (reminders.find((r) => r.id === selectedId) ?? null),
+    [draftReminder, reminders, selectedId]
   );
 
   const handleCreate = (title) => {
-    const id = createReminder(title);
+    const cleanTitle = typeof title === "string" ? title.trim() : "";
+    setDraftReminder({
+      id: `draft-${Date.now()}`,
+      isNew: true,
+      title: cleanTitle,
+      notes: "",
+      spokenMessage: "",
+      dueAt: defaultFutureDueAt(15),
+      repeat: "none",
+      priority: "normal",
+      status: "scheduled",
+      tag: activeTag || "General",
+    });
     setActiveTag(null);
     setActiveView("all");
     setPriorityFilter("all");
-    setSelectedId(id);
+    setSelectedId(null);
   };
 
   const handleCreateOnDate = (date) => {
     const target = new Date(date);
     const now = new Date();
     if (target.toDateString() === now.toDateString()) {
-      const soon = new Date(now.getTime() + 30 * 60 * 1000);
-      target.setHours(soon.getHours(), soon.getMinutes(), 0, 0);
+      target.setTime(now.getTime() + 15 * 60 * 1000);
     } else {
       target.setHours(9, 0, 0, 0);
     }
@@ -459,12 +480,22 @@ function MainApp() {
     const dueAt = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(
       target.getDate()
     )}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
-    const id = createReminder();
-    updateReminder(id, { dueAt });
+    setDraftReminder({
+      id: `draft-${Date.now()}`,
+      isNew: true,
+      title: "",
+      notes: "",
+      spokenMessage: "",
+      dueAt,
+      repeat: "none",
+      priority: "normal",
+      status: "scheduled",
+      tag: "General",
+    });
     setActiveTag(null);
     setActiveView("all");
     setPriorityFilter("all");
-    setSelectedId(id);
+    setSelectedId(null);
   };
 
   const handleQuickPreset = (preset) => {
@@ -484,7 +515,17 @@ function MainApp() {
     setSelectedId(id);
   };
 
+  const handleSaveNewReminder = (data) => {
+    createReminder(data);
+    setDraftReminder(null);
+    setSelectedId(null);
+  };
+
   const handleDelete = (id) => {
+    if (draftReminder && draftReminder.id === id) {
+      setDraftReminder(null);
+      return;
+    }
     deleteReminder(id);
     if (selectedId === id) {
       setSelectedId(null);
@@ -546,8 +587,6 @@ function MainApp() {
     }).catch(() => {
       // Fallback to in-app overlay when running in plain browser Vite preview
       setActiveAgentMessage(msg);
-      bootAudio.unlock();
-      commsAudio.unlock();
       setAgentPlaying(true);
       setAgentRunId((n) => n + 1);
     });
@@ -683,8 +722,11 @@ function MainApp() {
           <div className="app-shell">
             <ReminderList
               reminders={filteredReminders}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
+              selectedId={draftReminder ? null : selectedId}
+              onSelect={(id) => {
+                setDraftReminder(null);
+                setSelectedId(id);
+              }}
               onToggleDone={handleToggleDone}
               onQuickCreate={handleCreate}
               onDelete={handleDelete}
@@ -705,8 +747,12 @@ function MainApp() {
               onAddCategory={addCustomCategory}
               onDeleteCategory={deleteCustomCategory}
               onCreate={handleCreate}
+              onSaveNew={handleSaveNewReminder}
               onUpdate={updateReminder}
-              onCloseEditor={() => setSelectedId(null)}
+              onCloseEditor={() => {
+                setDraftReminder(null);
+                setSelectedId(null);
+              }}
               onToggleDone={handleToggleDone}
               onSnooze={snoozeReminder}
               onDelete={handleDelete}

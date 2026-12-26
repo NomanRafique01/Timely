@@ -14,7 +14,7 @@ function toLocalDateTimeString(date) {
 }
 
 function defaultDueAt() {
-  return toLocalDateTimeString(new Date(Date.now() + 30 * 60 * 1000));
+  return toLocalDateTimeString(new Date(Date.now() + 15 * 60 * 1000));
 }
 
 function loadSavedCategories() {
