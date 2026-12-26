@@ -12,6 +12,8 @@ const CharacterOverlay = lazy(() =>
   }))
 );
 import { DashboardHero } from "./components/DashboardHero";
+import { QuickAddWindow } from "./components/QuickAddWindow";
+import { QuickTodoWindow } from "./components/QuickTodoWindow";
 import { PrayerSection } from "./components/PrayerSection";
 import { StatusArchiveView } from "./components/StatusArchiveView";
 import { UpcomingCalendarView } from "./components/UpcomingCalendarView";
@@ -131,12 +133,21 @@ function AgentOverlayWindow() {
 }
 
 export default function App() {
-  const isAgentOverlay =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("overlay") === "agent";
+  const params =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search)
+      : null;
 
-  if (isAgentOverlay) {
+  if (params?.get("overlay") === "agent") {
     return <AgentOverlayWindow />;
+  }
+
+  if (params?.get("window") === "quick-add") {
+    return <QuickAddWindow />;
+  }
+
+  if (params?.get("window") === "quick-todo") {
+    return <QuickTodoWindow />;
   }
 
   return <MainApp />;
@@ -202,6 +213,14 @@ function MainApp() {
 
   useEffect(() => {
     invoke("show_main_window").catch(() => {});
+    let unlistenTodos = null;
+    listen("todos-updated", () => {
+      setTodoCount(loadActiveTodoCount());
+    })
+      .then((fn) => {
+        unlistenTodos = fn;
+      })
+      .catch(() => {});
     invoke("get_app_info")
       .then((info) => {
         if (info?.name) setAppInfo(info);
@@ -209,6 +228,9 @@ function MainApp() {
       .catch(() => {
         // Running in browser Vite preview without Tauri shell
       });
+    return () => {
+      if (unlistenTodos) unlistenTodos();
+    };
   }, []);
 
   const counts = useMemo(() => {

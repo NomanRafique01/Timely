@@ -400,6 +400,32 @@ export function DashboardHero({
               <span>{counts.done} COMPLETED</span>
             </div>
           </div>
+
+          <footer className="hero-hotkeys-footer" aria-label="Keyboard shortcuts">
+            <span className="hero-hotkeys-footer__label">Shortcuts</span>
+            <div className="hero-hotkeys-footer__list">
+              <span className="hero-hotkey-item">
+                <kbd>Space + R</kbd>
+                <span>Quick Reminder</span>
+              </span>
+              <span className="hero-hotkey-item">
+                <kbd>Space + L</kbd>
+                <span>Quick To-Do</span>
+              </span>
+              <span className="hero-hotkey-item">
+                <kbd>N</kbd>
+                <span>New Reminder</span>
+              </span>
+              <span className="hero-hotkey-item">
+                <kbd>Ctrl + K</kbd>
+                <span>Search</span>
+              </span>
+              <span className="hero-hotkey-item">
+                <kbd>J / K</kbd>
+                <span>Navigate</span>
+              </span>
+            </div>
+          </footer>
         </div>
       </div>
     </div>

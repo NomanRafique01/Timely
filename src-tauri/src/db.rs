@@ -229,6 +229,28 @@ pub fn db_save_reminders(
 }
 
 #[tauri::command]
+pub fn db_create_reminder(
+    app: tauri::AppHandle,
+    reminder: ReminderRecord,
+) -> Result<(), String> {
+    let mut reminders = db_load_reminders(app.clone()).unwrap_or_default();
+    reminders.insert(0, reminder.clone());
+    save_reminders_internal(&app, &reminders)?;
+    let _ = insert_history_internal(
+        &app,
+        &reminder.id,
+        &reminder.title,
+        "Reminder created",
+        "created",
+    );
+    if let Some(signal) = app.try_state::<crate::scheduler::SchedulerSignal>() {
+        signal.notify();
+    }
+    let _ = tauri::Emitter::emit(&app, "reminders-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
 pub fn db_log_history(
     app: tauri::AppHandle,
     entry: NewHistoryEntry,

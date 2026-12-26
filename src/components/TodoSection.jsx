@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Check, ListTodo, Plus, X } from "lucide-react";
 
 export const TODO_STORAGE_KEY = "timely.todos.v1";
@@ -36,6 +37,33 @@ export function TodoSection({ onActiveCountChange }) {
   const [newPriority, setNewPriority] = useState("normal");
   const [filter, setFilter] = useState("all"); // "all" | "active" | "done"
   const [pendingDelete, setPendingDelete] = useState(null);
+
+  useEffect(() => {
+    let unlisten = null;
+    listen("todos-updated", (event) => {
+      if (Array.isArray(event.payload)) {
+        setTodos(event.payload);
+      } else {
+        try {
+          const saved = localStorage.getItem(TODO_STORAGE_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) setTodos(parsed);
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     try {

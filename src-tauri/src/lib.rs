@@ -1,4 +1,5 @@
 mod db;
+mod hotkey;
 mod scheduler;
 
 use scheduler::SchedulerSignal;
@@ -157,6 +158,171 @@ fn hide_agent_overlay(app: tauri::AppHandle) {
     }
 }
 
+fn position_top_right(win: &tauri::WebviewWindow, win_w: f64) {
+    if let Ok(Some(monitor)) = win
+        .primary_monitor()
+        .or_else(|_| win.current_monitor())
+    {
+        let scale = monitor.scale_factor();
+        let safe_scale = if scale > 0.0 { scale } else { 1.0 };
+        let work = monitor.work_area();
+        let work_x = (work.position.x as f64) / safe_scale;
+        let work_y = (work.position.y as f64) / safe_scale;
+        let work_w = (work.size.width as f64) / safe_scale;
+        let x = (work_x + work_w - win_w - 18.0).max(work_x + 8.0);
+        let y = work_y + 18.0;
+        let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
+    }
+}
+
+fn position_random(win: &tauri::WebviewWindow, win_w: f64, win_h: f64) {
+    if let Ok(Some(monitor)) = win
+        .primary_monitor()
+        .or_else(|_| win.current_monitor())
+    {
+        let scale = monitor.scale_factor();
+        let safe_scale = if scale > 0.0 { scale } else { 1.0 };
+        let work = monitor.work_area();
+        let work_x = (work.position.x as f64) / safe_scale;
+        let work_y = (work.position.y as f64) / safe_scale;
+        let work_w = (work.size.width as f64) / safe_scale;
+        let work_h = (work.size.height as f64) / safe_scale;
+
+        let margin = 24.0;
+        let max_dx = (work_w - win_w - margin * 2.0).max(0.0);
+        let max_dy = (work_h - win_h - margin * 2.0).max(0.0);
+
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x5eed);
+        let rx = ((seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 32) as f64)
+            / (u32::MAX as f64);
+        let ry = ((seed.rotate_left(17).wrapping_mul(2862933555777941757).wrapping_add(3037000493) >> 32) as f64)
+            / (u32::MAX as f64);
+
+        let x = work_x + margin + max_dx * rx;
+        let y = work_y + margin + max_dy * ry;
+        let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
+    }
+}
+
+pub fn toggle_quick_add_window(app: &AppHandle) {
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(win) = app_handle.get_webview_window("quick-add") {
+            if win.is_visible().unwrap_or(false) {
+                let _ = win.hide();
+            } else {
+                position_top_right(&win, 408.0);
+                let _ = app_handle.emit_to("quick-add", "quick-add-reset", ());
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+            return;
+        }
+
+        let builder = WebviewWindowBuilder::new(
+            &app_handle,
+            "quick-add",
+            WebviewUrl::App("/?window=quick-add".into()),
+        )
+        .title("Quick Reminder")
+        .decorations(false)
+        .transparent(true)
+        .background_color(tauri::window::Color(0, 0, 0, 0))
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .resizable(false)
+        .inner_size(408.0, 520.0)
+        .visible(false);
+
+        if let Ok(win) = builder.build() {
+            position_top_right(&win, 408.0);
+        }
+    });
+}
+
+#[tauri::command]
+fn open_quick_add_window(app: AppHandle) {
+    toggle_quick_add_window(&app);
+}
+
+#[tauri::command]
+fn show_quick_add_window(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("quick-add") {
+        position_top_right(&win, 408.0);
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+#[tauri::command]
+fn hide_quick_add_window(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("quick-add") {
+        let _ = win.hide();
+    }
+}
+
+pub fn toggle_quick_todo_window(app: &AppHandle) {
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(win) = app_handle.get_webview_window("quick-todo") {
+            if win.is_visible().unwrap_or(false) {
+                let _ = win.hide();
+            } else {
+                position_random(&win, 392.0, 290.0);
+                let _ = app_handle.emit_to("quick-todo", "quick-todo-reset", ());
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+            return;
+        }
+
+        let builder = WebviewWindowBuilder::new(
+            &app_handle,
+            "quick-todo",
+            WebviewUrl::App("/?window=quick-todo".into()),
+        )
+        .title("Quick To-Do")
+        .decorations(false)
+        .transparent(true)
+        .background_color(tauri::window::Color(0, 0, 0, 0))
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .resizable(false)
+        .inner_size(392.0, 290.0)
+        .visible(false);
+
+        if let Ok(win) = builder.build() {
+            position_random(&win, 392.0, 290.0);
+        }
+    });
+}
+
+#[tauri::command]
+fn open_quick_todo_window(app: AppHandle) {
+    toggle_quick_todo_window(&app);
+}
+
+#[tauri::command]
+fn show_quick_todo_window(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("quick-todo") {
+        position_random(&win, 392.0, 290.0);
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+#[tauri::command]
+fn hide_quick_todo_window(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("quick-todo") {
+        let _ = win.hide();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -164,6 +330,7 @@ pub fn run() {
             let signal = SchedulerSignal::new();
             app.manage(signal.clone());
             scheduler::spawn_scheduler(app.handle().clone(), signal.clone());
+            hotkey::spawn_space_r_listener(app.handle().clone());
 
             Ok(())
         })
@@ -174,8 +341,15 @@ pub fn run() {
             summon_agent_overlay,
             show_agent_overlay,
             hide_agent_overlay,
+            open_quick_add_window,
+            show_quick_add_window,
+            hide_quick_add_window,
+            open_quick_todo_window,
+            show_quick_todo_window,
+            hide_quick_todo_window,
             db::db_load_reminders,
             db::db_save_reminders,
+            db::db_create_reminder,
             db::db_log_history,
             db::db_get_history,
             db::db_clear_history
@@ -189,6 +363,12 @@ pub fn run() {
                     }
                     if let Some(overlay) = window.app_handle().get_webview_window("agent-overlay") {
                         let _ = overlay.close();
+                    }
+                    if let Some(quick) = window.app_handle().get_webview_window("quick-add") {
+                        let _ = quick.close();
+                    }
+                    if let Some(quick_todo) = window.app_handle().get_webview_window("quick-todo") {
+                        let _ = quick_todo.close();
                     }
                 }
             }

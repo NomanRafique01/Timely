@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default capability for Timely main and system overlay windows","local":true,"windows":["main","agent-overlay"],"permissions":["core:default","core:event:default"]}}
+{"default":{"identifier":"default","description":"Default capability for Timely main and system overlay windows","local":true,"windows":["main","agent-overlay","quick-add","quick-todo"],"permissions":["core:default","core:event:default","core:window:allow-start-dragging"]}}
