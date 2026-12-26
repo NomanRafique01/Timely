@@ -101,7 +101,7 @@ export function DashboardHero({
   const [armedId, setArmedId] = useState(null);
 
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 10000);
+    const id = setInterval(() => setNow(new Date()), 60000);
     return () => clearInterval(id);
   }, []);
 
@@ -130,44 +130,6 @@ export function DashboardHero({
   });
 
   const { greeting, phase } = getTimePhase(now);
-
-  const tickerItems = useMemo(() => {
-    const items = [
-      `WELCOME TO TIMELY COMMAND — ${greeting.toUpperCase()}`,
-      `PHASE: ${phase} · ${dateStamp} ${timeStamp}`,
-      `STATUS: ${summary.dueToday} DUE TODAY · ${summary.overdue} OVERDUE · ${summary.high} HIGH PRIO`,
-    ];
-
-    if (upNext.length > 0) {
-      upNext.forEach((item, idx) => {
-        const dueLabel = formatDueShort(item.dueAt).toUpperCase();
-        const prefix =
-          idx === 0
-            ? `NEXT #1 [${summary.nextLabel.toUpperCase()}]`
-            : `UPCOMING #${idx + 1}`;
-        items.push(`${prefix}: "${item.title.toUpperCase()}" (${dueLabel})`);
-      });
-    } else {
-      items.push("UPCOMING: NO ACTIVE TARGETS");
-    }
-
-    if (agentMessage?.trim()) {
-      items.push(`AGENT BRIEFING: ${agentMessage.trim().toUpperCase()}`);
-    }
-    items.push("UNIT-01 ON STANDBY · PRESS [N] TO SCHEDULE");
-    return items;
-  }, [
-    greeting,
-    phase,
-    dateStamp,
-    timeStamp,
-    upNext,
-    summary.nextLabel,
-    summary.dueToday,
-    summary.overdue,
-    summary.high,
-    agentMessage,
-  ]);
 
   const statusLine =
     summary.overdue > 0
@@ -262,41 +224,6 @@ export function DashboardHero({
                 </span>
               )}
             </div>
-          </div>
-        </div>
-
-        {/* Tokyo-Style Tactical LED Ticker Screen (Left -> Right) */}
-        <div className="hero-ticker" aria-label="Live tactical telemetry feed">
-          <div className="hero-ticker__matrix" aria-hidden="true" />
-
-          <div className="hero-ticker__cap hero-ticker__cap--left">
-            <span className="hero-ticker__led" aria-hidden="true" />
-            <span>CH-01 // LIVE</span>
-          </div>
-
-          <div className="hero-ticker__viewport">
-            <div className="hero-ticker__track">
-              {[0, 1].map((dup) => (
-                <div
-                  key={dup}
-                  className="hero-ticker__group"
-                  aria-hidden={dup === 1 ? "true" : undefined}
-                >
-                  {tickerItems.map((text, idx) => (
-                    <span key={`${dup}-${idx}`} className="hero-ticker__item">
-                      <span className="hero-ticker__sep" aria-hidden="true">
-                        ///
-                      </span>
-                      <span>{text}</span>
-                    </span>
-                  ))}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="hero-ticker__cap hero-ticker__cap--right" aria-hidden="true">
-            <span>SYNC · 60HZ</span>
           </div>
         </div>
       </section>
