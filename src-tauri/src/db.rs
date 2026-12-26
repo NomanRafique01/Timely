@@ -92,6 +92,7 @@ fn open_connection(app: &tauri::AppHandle) -> Result<Connection, String> {
     conn.execute_batch(
         "
         PRAGMA journal_mode = WAL;
+        PRAGMA busy_timeout = 3000;
         CREATE TABLE IF NOT EXISTS reminders (
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
@@ -157,11 +158,11 @@ pub fn db_load_reminders(app: tauri::AppHandle) -> Result<Vec<ReminderRecord>, S
 }
 
 #[tauri::command]
-pub fn db_save_reminders(
-    app: tauri::AppHandle,
-    reminders: Vec<ReminderRecord>,
+pub fn save_reminders_internal(
+    app: &tauri::AppHandle,
+    reminders: &[ReminderRecord],
 ) -> Result<(), String> {
-    let mut conn = open_connection(&app)?;
+    let mut conn = open_connection(app)?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM reminders", [])
         .map_err(|e| e.to_string())?;
@@ -194,6 +195,36 @@ pub fn db_save_reminders(
     }
 
     tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn insert_history_internal(
+    app: &tauri::AppHandle,
+    reminder_id: &str,
+    title: &str,
+    message: &str,
+    kind: &str,
+) -> Result<(), String> {
+    let conn = open_connection(app)?;
+    let ts = now_epoch_ms();
+    conn.execute(
+        "INSERT INTO notification_history (reminder_id, title, message, kind, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![reminder_id, title, message, kind, ts],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn db_save_reminders(
+    app: tauri::AppHandle,
+    reminders: Vec<ReminderRecord>,
+) -> Result<(), String> {
+    save_reminders_internal(&app, &reminders)?;
+    if let Some(signal) = app.try_state::<crate::scheduler::SchedulerSignal>() {
+        signal.notify();
+    }
     Ok(())
 }
 
