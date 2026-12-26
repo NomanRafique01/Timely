@@ -27,15 +27,21 @@
   --accent-signal: #18181b;        /* Crisp focus ring & high-priority dot */
   --accent-signal-soft: #f4f4f5;   /* Subtle neutral tint */
 
-  /* ---- Semantic Status (Neutralized — No Yellow/Ocean Wash) ---- */
+  /* ---- Semantic Status (Neutralized — No Red/Yellow/Ocean Wash) ---- */
   --status-due: #3f3f46;
   --status-due-soft: #f4f4f5;
-  --status-overdue: #b91c1c;
-  --status-overdue-soft: #fef2f2;
+  --status-overdue: #3f3f46;
+  --status-overdue-soft: #f4f4f5;
   --status-done: #15803d;
   --status-done-soft: #f0fdf4;
   --status-snoozed: #52525b;
   --status-snoozed-soft: #f4f4f5;
+
+  /* ---- High Priority Highlight (Existing Neutral Zinc UI Palette) ---- */
+  --priority-high-bg: var(--surface-subtle);
+  --priority-high-bg-hover: var(--surface-hover);
+  --priority-high-border: var(--border-strong);
+  --priority-high-border-active: var(--accent-primary);
 
   /* ---- Fluid Spacing Scale (dynamic-ui-engine) ---- */
   --space-3xs: clamp(0.25rem, 0.2rem + 0.15vw, 0.375rem);
