@@ -24,3 +24,12 @@ temp/src-tauri/gen/
 *.njsproj
 *.sln
 *.sw?
+
+# Agent skills, plans, and raw scratch assets
+.agents/
+windows-desktop-installer/
+PLAN.md
+agent/
+sheet1.png
+sheet2.png
+new icon.png
