@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, lazy, Suspense } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Play } from "lucide-react";
@@ -6,13 +6,25 @@ import { useReminders } from "./hooks/useReminders";
 import { NavRail } from "./components/NavRail";
 import { ReminderList } from "./components/ReminderList";
 import { ReminderInspector } from "./components/ReminderInspector";
-import { CharacterOverlay } from "./components/CharacterOverlay";
+const CharacterOverlay = lazy(() =>
+  import("./components/CharacterOverlay").then((m) => ({
+    default: m.CharacterOverlay,
+  }))
+);
 import { DashboardHero } from "./components/DashboardHero";
+import { PrayerSection } from "./components/PrayerSection";
+import { StatusArchiveView } from "./components/StatusArchiveView";
+import { UpcomingCalendarView } from "./components/UpcomingCalendarView";
 import { bootAudio } from "./utils/bootAudio";
 import { commsAudio } from "./utils/commsAudio";
+import {
+  buildReminderSpokenMessage,
+  computeNextDueAt,
+} from "./utils/reminderMessageEngine";
 import "./components/App.css";
 
 const VIEW_TITLES = {
+  prayers: "Prayer Schedule",
   all: "All Reminders",
   today: "Today",
   upcoming: "Upcoming",
@@ -47,8 +59,8 @@ function AgentOverlayWindow() {
     document.documentElement.classList.add("is-agent-overlay");
     let unlisten = null;
 
-    listen("agent-summon", (event) => {
-      const payload = event.payload || {};
+    const trigger = (payload) => {
+      if (!payload) return;
       bootAudio.unlock();
       commsAudio.unlock();
       setState({
@@ -57,6 +69,14 @@ function AgentOverlayWindow() {
         scale: payload.scale || 1.25,
         message: payload.message || "",
       });
+    };
+
+    invoke("take_pending_agent_summon")
+      .then(trigger)
+      .catch(() => {});
+
+    listen("agent-summon", (event) => {
+      trigger(event.payload);
     }).then((fn) => {
       unlisten = fn;
     });
@@ -72,14 +92,25 @@ function AgentOverlayWindow() {
     invoke("hide_agent_overlay").catch(() => {});
   };
 
+  useEffect(() => {
+    if (!state.playing) return;
+    const guardId = window.setTimeout(() => {
+      setState((prev) => ({ ...prev, playing: false }));
+      invoke("hide_agent_overlay").catch(() => {});
+    }, 25000);
+    return () => window.clearTimeout(guardId);
+  }, [state.playing, state.runId]);
+
   return (
-    <CharacterOverlay
-      isPlaying={state.playing}
-      runId={state.runId}
-      characterScale={state.scale}
-      message={state.message}
-      onComplete={handleComplete}
-    />
+    <Suspense fallback={null}>
+      <CharacterOverlay
+        isPlaying={state.playing}
+        runId={state.runId}
+        characterScale={state.scale}
+        message={state.message}
+        onComplete={handleComplete}
+      />
+    </Suspense>
   );
 }
 
@@ -98,11 +129,18 @@ export default function App() {
 function MainApp() {
   const {
     reminders,
+    history,
+    logHistory,
+    clearHistory,
+    clearCompleted,
     createReminder,
     updateReminder,
     toggleDone,
     snoozeReminder,
     deleteReminder,
+    upsertPrayerReminder,
+    removePrayerReminder,
+    scheduleAllPrayers,
   } = useReminders();
 
   const [activeView, setActiveView] = useState("all");
@@ -110,6 +148,7 @@ function MainApp() {
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState(() => reminders[0]?.id ?? null);
+  const [recentlyCompletedIds, setRecentlyCompletedIds] = useState(() => new Set());
   const [agentPlaying, setAgentPlaying] = useState(false);
   const [agentRunId, setAgentRunId] = useState(0);
   const [characterScale, setCharacterScale] = useState(1.25);
@@ -159,6 +198,7 @@ function MainApp() {
       ).length,
       snoozed: reminders.filter((r) => r.status === "snoozed").length,
       done: reminders.filter((r) => r.status === "done").length,
+      prayers: reminders.filter((r) => r.prayerKey && r.status !== "done").length,
     };
   }, [reminders]);
 
@@ -187,29 +227,54 @@ function MainApp() {
       .sort((a, b) => b.count - a.count);
   }, [reminders]);
 
+  useEffect(() => {
+    setRecentlyCompletedIds(new Set());
+  }, [activeView, activeTag]);
+
+  const handleToggleDone = (id) => {
+    const target = reminders.find((r) => r.id === id);
+    if (target) {
+      setRecentlyCompletedIds((prev) => {
+        const next = new Set(prev);
+        if (target.status !== "done") {
+          next.add(id);
+        } else {
+          next.delete(id);
+        }
+        return next;
+      });
+    }
+    toggleDone(id);
+  };
+
   const filteredReminders = useMemo(() => {
     const todayStr = new Date().toDateString();
     const q = searchQuery.trim().toLowerCase();
 
     return reminders
       .filter((r) => {
-        if (activeTag) return r.status !== "done" && r.tag === activeTag;
-        if (activeView === "all") return r.status !== "done";
+        const keepChecked =
+          r.status === "done" && recentlyCompletedIds.has(r.id);
+
+        if (activeTag) {
+          return (r.status !== "done" || keepChecked) && r.tag === activeTag;
+        }
+        if (activeView === "all") return r.status !== "done" || keepChecked;
         if (activeView === "today") {
           return (
-            r.status !== "done" &&
+            (r.status !== "done" || keepChecked) &&
             r.dueAt &&
             new Date(r.dueAt).toDateString() === todayStr
           );
         }
         if (activeView === "upcoming") {
           return (
-            r.status === "scheduled" &&
+            (r.status === "scheduled" || keepChecked) &&
             r.dueAt &&
             new Date(r.dueAt).getTime() > Date.now()
           );
         }
-        if (activeView === "snoozed") return r.status === "snoozed";
+        if (activeView === "snoozed") return r.status === "snoozed" || keepChecked;
         if (activeView === "done") return r.status === "done";
         return true;
       })
@@ -233,7 +298,7 @@ function MainApp() {
         );
       })
       .sort((a, b) => (a.dueAt || "").localeCompare(b.dueAt || ""));
-  }, [reminders, activeView, activeTag, priorityFilter, searchQuery]);
+  }, [reminders, activeView, activeTag, priorityFilter, searchQuery, recentlyCompletedIds]);
 
   const selectedReminder = useMemo(
     () => reminders.find((r) => r.id === selectedId) ?? null,
@@ -263,11 +328,10 @@ function MainApp() {
   };
 
   const handleDelete = (id) => {
-    const idx = filteredReminders.findIndex((r) => r.id === id);
-    const nextItem =
-      filteredReminders[idx + 1] ?? filteredReminders[idx - 1] ?? null;
     deleteReminder(id);
-    setSelectedId(nextItem?.id ?? null);
+    if (selectedId === id) {
+      setSelectedId(null);
+    }
   };
 
   useEffect(() => {
@@ -311,18 +375,63 @@ function MainApp() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [filteredReminders, selectedId]);
 
-  const handleTriggerAgent = () => {
+  const [activeAgentMessage, setActiveAgentMessage] = useState(null);
+  const triggeredPrayersRef = useRef(new Set());
+
+  const handleTriggerAgent = (overrideMessage) => {
+    const msg =
+      typeof overrideMessage === "string" && overrideMessage.trim()
+        ? overrideMessage.trim()
+        : agentMessage;
+    setActiveAgentMessage(msg);
     bootAudio.unlock();
     commsAudio.unlock();
     invoke("summon_agent_overlay", {
       scale: characterScale,
-      message: agentMessage,
+      message: msg,
     }).catch(() => {
       // Fallback to in-app overlay when running in plain browser Vite preview
       setAgentPlaying(true);
       setAgentRunId((n) => n + 1);
     });
   };
+
+  useEffect(() => {
+    const checkDueReminders = () => {
+      const nowMs = Date.now();
+      for (const r of reminders) {
+        if (r.status === "done" || !r.dueAt) continue;
+        const dueMs = new Date(r.dueAt).getTime();
+        if (Number.isNaN(dueMs)) continue;
+        const diff = nowMs - dueMs;
+        if (diff >= 0 && diff < 120000) {
+          const fireKey = `${r.id}:${r.dueAt}`;
+          if (triggeredPrayersRef.current.has(fireKey)) continue;
+          triggeredPrayersRef.current.add(fireKey);
+
+          const spoken = buildReminderSpokenMessage(r);
+          logHistory({
+            reminderId: r.id,
+            title: r.title,
+            message: spoken,
+            kind: "triggered",
+          });
+          handleTriggerAgent(spoken);
+
+          const nextDue = computeNextDueAt(r.dueAt, r.repeat);
+          if (nextDue) {
+            updateReminder(r.id, { dueAt: nextDue, status: "scheduled" });
+          } else {
+            updateReminder(r.id, { status: "done" });
+          }
+        }
+      }
+    };
+
+    checkDueReminders();
+    const timer = window.setInterval(checkDueReminders, 15000);
+    return () => window.clearInterval(timer);
+  });
 
   const handleAgentMessageChange = (e) => {
     const val = e.target.value;
@@ -365,109 +474,77 @@ function MainApp() {
             onToggleDone={toggleDone}
             onTriggerAgent={handleTriggerAgent}
           />
+        ) : activeView === "prayers" && !activeTag ? (
+          <PrayerSection
+            reminders={reminders}
+            onUpsertPrayerReminder={upsertPrayerReminder}
+            onRemovePrayerReminder={removePrayerReminder}
+            onScheduleAllPrayers={scheduleAllPrayers}
+          />
+        ) : activeView === "upcoming" && !activeTag ? (
+          <UpcomingCalendarView
+            reminders={reminders}
+            onOpenReminder={(id) => {
+              setSelectedId(id);
+              setActiveView("all");
+            }}
+            onToggleDone={handleToggleDone}
+          />
+        ) : (activeView === "snoozed" || activeView === "done") && !activeTag ? (
+          <StatusArchiveView
+            mode={activeView}
+            reminders={filteredReminders}
+            onResumeSnoozed={(id) =>
+              updateReminder(id, { status: "scheduled" })
+            }
+            onToggleDone={toggleDone}
+            onDelete={handleDelete}
+            onClearCompleted={clearCompleted}
+          />
         ) : (
-          <>
-            <div className="summary-strip" aria-label="Workspace summary">
-              <div className="summary-cell">
-                <span className="summary-cell__label">Due today</span>
-                <span className="summary-cell__value tabular-nums">
-                  {summary.dueToday}
-                </span>
-              </div>
-              <div className="summary-cell">
-                <span className="summary-cell__label">Overdue</span>
-                <span
-                  className={`summary-cell__value tabular-nums ${
-                    summary.overdue > 0 ? "is-alert" : ""
-                  }`}
-                >
-                  {summary.overdue}
-                </span>
-              </div>
-              <div className="summary-cell">
-                <span className="summary-cell__label">High priority</span>
-                <span className="summary-cell__value tabular-nums">
-                  {summary.high}
-                </span>
-              </div>
-              <div className="summary-cell">
-                <span className="summary-cell__label">Next reminder</span>
-                <span className="summary-cell__value tabular-nums">
-                  {summary.nextLabel}
-                </span>
-              </div>
-              <div className="summary-cell summary-cell--agent">
-                <input
-                  type="text"
-                  className="agent-message-input"
-                  value={agentMessage}
-                  onChange={handleAgentMessageChange}
-                  placeholder="Agent message..."
-                  aria-label="Agent message"
-                  title="Message spoken by the agent"
-                />
-                <label htmlFor="agent-size" className="summary-cell__label">
-                  Size
-                </label>
-                <select
-                  id="agent-size"
-                  className="agent-size-select tabular-nums"
-                  value={characterScale}
-                  onChange={(e) => setCharacterScale(Number(e.target.value))}
-                  aria-label="Character size"
-                >
-                  <option value={0.75}>0.75x</option>
-                  <option value={1}>1.0x</option>
-                  <option value={1.25}>1.25x</option>
-                  <option value={1.5}>1.5x</option>
-                  <option value={1.85}>1.85x</option>
-                </select>
-                <button
-                  type="button"
-                  className="btn-primary agent-trigger-btn"
-                  onClick={handleTriggerAgent}
-                >
-                  <Play size={13} strokeWidth={2.2} />
-                  <span>{agentPlaying ? "Replay Agent" : "Play Agent"}</span>
-                </button>
-              </div>
-            </div>
+          <div className="app-shell">
+            <ReminderList
+              reminders={filteredReminders}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              onToggleDone={handleToggleDone}
+              onQuickCreate={handleCreate}
+              onDelete={handleDelete}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              priorityFilter={priorityFilter}
+              onPriorityFilterChange={setPriorityFilter}
+              searchInputRef={searchInputRef}
+              viewTitle={currentTitle}
+              history={history}
+              onClearHistory={clearHistory}
+            />
 
-            <div className="app-shell">
-              <ReminderList
-                reminders={filteredReminders}
-                selectedId={selectedId}
-                onSelect={setSelectedId}
-                onToggleDone={toggleDone}
-                onQuickCreate={handleCreate}
-                searchQuery={searchQuery}
-                onSearchChange={setSearchQuery}
-                priorityFilter={priorityFilter}
-                onPriorityFilterChange={setPriorityFilter}
-                searchInputRef={searchInputRef}
-                viewTitle={currentTitle}
-              />
-
-              <ReminderInspector
-                reminder={selectedReminder}
-                onUpdate={updateReminder}
-                onToggleDone={toggleDone}
-                onSnooze={snoozeReminder}
-                onDelete={handleDelete}
-                appInfo={appInfo}
-              />
-            </div>
-          </>
+            <ReminderInspector
+              reminder={selectedReminder}
+              hasReminders={filteredReminders.length > 0}
+              onCreate={handleCreate}
+              onUpdate={updateReminder}
+              onCloseEditor={() => setSelectedId(null)}
+              onToggleDone={handleToggleDone}
+              onSnooze={snoozeReminder}
+              onDelete={handleDelete}
+            />
+          </div>
         )}
       </div>
 
-      <CharacterOverlay
-        isPlaying={agentPlaying}
-        runId={agentRunId}
-        characterScale={characterScale}
-        message={agentMessage}
-        onComplete={() => setAgentPlaying(false)}
-      />
+      {agentPlaying && (
+        <Suspense fallback={null}>
+          <CharacterOverlay
+            isPlaying={agentPlaying}
+            runId={agentRunId}
+            characterScale={characterScale}
+            message={activeAgentMessage ?? agentMessage}
+            onComplete={() => setAgentPlaying(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
