@@ -20,21 +20,6 @@
         "minHeight": 520,
         "resizable": true,
         "center": true
-      },
-      {
-        "label": "agent-overlay",
-        "title": "Timely Agent Overlay",
-        "url": "/?overlay=agent",
-        "width": 1280,
-        "height": 720,
-        "transparent": true,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "shadow": false,
-        "resizable": false,
-        "focus": false,
-        "visible": false
       }
     ],
     "security": {
