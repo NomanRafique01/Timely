@@ -38,7 +38,6 @@ class CommsAudioEngine {
     this.cachedVoice = null;
 
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.getVoices();
       window.speechSynthesis.addEventListener?.("voiceschanged", () => {
         this.cachedVoice = null;
       });
