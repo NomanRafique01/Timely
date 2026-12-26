@@ -1,32 +1,5 @@
 <p align="center">
-  <img src="public/icon.png?v=2" width="160" height="160" alt="Timely logo"/>
-</p>
-
-<h1 align="center">Timely</h1>
-
-<p align="center">
-  <strong>A calm, local-first desktop reminder &amp; focus companion for Windows.</strong><br/>
-  <sub>Reminders, global quick capture, prayer schedules, hydration tracking, and a zero-CPU background agent — running 100% locally on your machine. No cloud accounts, no subscriptions, no telemetry.</sub>
-</p>
-
-<p align="center">
-  <a href="https://github.com/NomanRafique01/Timely/releases/tag/v_0.1.0">
-    <img src="https://img.shields.io/badge/pre--release-v0.1.0-18181b?style=flat-square" alt="Pre-release v0.1.0"/>
-  </a>
-  <img src="https://img.shields.io/badge/platform-Windows%20x64-18181b?style=flat-square&logo=windows&logoColor=white" alt="Platform: Windows x64"/>
-  <img src="https://img.shields.io/badge/Tauri-2.x-24c8db?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2"/>
-  <img src="https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=black" alt="React 19"/>
-  <img src="https://img.shields.io/badge/Rust-SQLite-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust & SQLite"/>
-  <img src="https://img.shields.io/badge/storage-100%25%20Local-15803d?style=flat-square" alt="100% Local Storage"/>
-</p>
-
-<p align="center">
-  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64-setup.exe">
-    <img src="https://img.shields.io/badge/Download-Pre--Release%20v0.1.0-18181b?style=for-the-badge&logo=windows&logoColor=white&labelColor=27272a" alt="Download pre-release setup installer"/>
-  </a>
-  <a href="#features">
-    <img src="https://img.shields.io/badge/Explore-Features-52525b?style=for-the-badge&labelColor=27272a" alt="Explore features"/>
-  </a>
+  <img src="header.png" alt="Timely — Stay ahead of every deadline." width="100%"/>
 </p>
 
 ---
@@ -34,9 +7,9 @@
 ## Table of Contents
 
 - [Why Timely](#why-timely)
-- [Download](#download)
 - [Screenshots](#screenshots)
 - [Features](#features)
+- [Download](#download)
 - [Installation](#installation)
 - [Global Hotkeys](#global-hotkeys)
 - [System Requirements](#system-requirements)
@@ -56,31 +29,6 @@ Cloud reminder apps lock your personal routines behind accounts, background brow
 | Internet required | Usually | **No — 100% offline** |
 | Background overhead | Heavy browser/Electron tabs | **Zero-CPU Condvar scheduler &amp; OS hook** |
 | Quick capture | Requires switching windows | **Global `Alt + R` &amp; `Alt + L` anywhere** |
-
-## Download
-
-> [!NOTE]
-> **Pre-Release (`v0.1.0`):** Timely is currently in its initial Windows x64 pre-release. All core local-first features, global quick capture, and the background agent are ready to use.
-
-<p align="center">
-  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64-setup.exe">
-    <img src="assets/btn-download-v0.1.0.svg" width="280" height="76" alt="Download Timely v0.1.0 Pre-Release for Windows x64"/>
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64-setup.exe">
-    <img src="https://img.shields.io/badge/Download-Setup%20(.exe)-18181b?style=for-the-badge&logo=windows&logoColor=white&labelColor=27272a" alt="Download Setup (.exe)"/>
-  </a>
-  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64_en-US.msi">
-    <img src="https://img.shields.io/badge/Download-MSI%20(.msi)-3f3f46?style=for-the-badge&logo=windows&logoColor=white&labelColor=27272a" alt="Download MSI (.msi)"/>
-  </a>
-  <a href="https://github.com/NomanRafique01/Timely/releases/tag/v_0.1.0">
-    <img src="https://img.shields.io/badge/Pre--Release%20Notes-v0.1.0-52525b?style=for-the-badge&logo=github&logoColor=white&labelColor=27272a" alt="Pre-release notes"/>
-  </a>
-</p>
-
-The current pre-release is available on the [releases page](https://github.com/NomanRafique01/Timely/releases/tag/v_0.1.0). The Windows setup installer (`Timely_0.1.0_x64-setup.exe`, ~7.9 MB) installs at the current-user level with no administrator prompt required.
 
 ## Screenshots
 
@@ -139,6 +87,31 @@ The current pre-release is available on the [releases page](https://github.com/N
 - **Prayer Schedule** — configure daily prayer times across traditions with one-click Enable All / Disable All sync
 - **Hydration Tracker** — customizable water intake intervals with local reminders
 - **To-Do List & Custom Categories** — organize tasks and reminders with custom tags, snooze controls, and history logs
+
+## Download
+
+> [!NOTE]
+> **Pre-Release (`v0.1.0`):** Timely is currently in its initial Windows x64 pre-release. All core local-first features, global quick capture, and the background agent are ready to use.
+
+<p align="center">
+  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64-setup.exe">
+    <img src="assets/btn-download-v0.1.0.svg" width="280" height="76" alt="Download Timely v0.1.0 Pre-Release for Windows x64"/>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64-setup.exe">
+    <img src="https://img.shields.io/badge/Download-Setup%20(.exe)-18181b?style=for-the-badge&logo=windows&logoColor=white&labelColor=27272a" alt="Download Setup (.exe)"/>
+  </a>
+  <a href="https://github.com/NomanRafique01/Timely/releases/download/v_0.1.0/Timely_0.1.0_x64_en-US.msi">
+    <img src="https://img.shields.io/badge/Download-MSI%20(.msi)-3f3f46?style=for-the-badge&logo=windows&logoColor=white&labelColor=27272a" alt="Download MSI (.msi)"/>
+  </a>
+  <a href="https://github.com/NomanRafique01/Timely/releases/tag/v_0.1.0">
+    <img src="https://img.shields.io/badge/Pre--Release%20Notes-v0.1.0-52525b?style=for-the-badge&logo=github&logoColor=white&labelColor=27272a" alt="Pre-release notes"/>
+  </a>
+</p>
+
+The current pre-release is available on the [releases page](https://github.com/NomanRafique01/Timely/releases/tag/v_0.1.0). The Windows setup installer (`Timely_0.1.0_x64-setup.exe`, ~7.9 MB) installs at the current-user level with no administrator prompt required.
 
 ## Installation
 
