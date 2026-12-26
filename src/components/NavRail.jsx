@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   LayoutDashboard,
   Compass,
@@ -6,14 +7,19 @@ import {
   CalendarDays,
   AlarmClock,
   CheckCircle2,
+  ListTodo,
+  Droplets,
   Plus,
   Tag,
+  X,
 } from "lucide-react";
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "prayers", label: "Prayers", icon: Compass },
   { id: "all", label: "All Reminders", icon: Inbox },
+  { id: "todo", label: "To-Do List", icon: ListTodo },
+  { id: "water", label: "Water", icon: Droplets },
+  { id: "prayers", label: "Prayers", icon: Compass },
   { id: "today", label: "Today", icon: CalendarClock },
   { id: "upcoming", label: "Upcoming", icon: CalendarDays },
   { id: "snoozed", label: "Snoozed", icon: AlarmClock },
@@ -25,10 +31,25 @@ export function NavRail({
   onSelectView,
   counts,
   tags,
+  customCategories = [],
   activeTag,
   onSelectTag,
+  onAddCategory,
+  onDeleteCategory,
   onCreate,
 }) {
+  const [addingCat, setAddingCat] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
+
+  const handleAddCatSubmit = (e) => {
+    e.preventDefault();
+    const added = onAddCategory?.(newCatName);
+    if (added) {
+      setNewCatName("");
+      setAddingCat(false);
+    }
+  };
+
   return (
     <aside className="nav-rail" aria-label="Reminder views">
       <div className="nav-rail__header">
@@ -73,14 +94,47 @@ export function NavRail({
           );
         })}
 
-        {tags.length > 0 && (
-          <div className="nav-rail__section">
-            <div className="nav-rail__section-title">Categories</div>
-            {tags.map(({ name, count }) => {
-              const isActive = activeTag === name;
-              return (
+        <div className="nav-rail__section">
+          <div className="nav-rail__section-header">
+            <span className="nav-rail__section-title">Categories</span>
+            {onAddCategory && (
+              <button
+                type="button"
+                className="nav-rail__section-add"
+                onClick={() => setAddingCat((prev) => !prev)}
+                title="Add custom category"
+                aria-label="Add custom category"
+              >
+                <Plus size={13} strokeWidth={2.2} />
+              </button>
+            )}
+          </div>
+
+          {addingCat && (
+            <form className="nav-rail__cat-form" onSubmit={handleAddCatSubmit}>
+              <input
+                type="text"
+                className="nav-rail__cat-input"
+                placeholder="Category name..."
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                autoFocus
+                aria-label="New category name"
+              />
+              <button type="submit" className="nav-rail__cat-save">
+                Add
+              </button>
+            </form>
+          )}
+
+          {tags.map(({ name, count }) => {
+            const isActive = activeTag === name;
+            const isCustom = customCategories.some(
+              (c) => c.toLowerCase() === name.toLowerCase()
+            );
+            return (
+              <div key={name} className="nav-rail__tag-row">
                 <button
-                  key={name}
                   type="button"
                   className={`nav-rail__item ${isActive ? "is-active" : ""}`}
                   onClick={() => onSelectTag(isActive ? null : name)}
@@ -90,26 +144,22 @@ export function NavRail({
                   <span className="nav-rail__label">{name}</span>
                   <span className="nav-rail__count tabular-nums">{count}</span>
                 </button>
-              );
-            })}
-          </div>
-        )}
+                {isCustom && onDeleteCategory && (
+                  <button
+                    type="button"
+                    className="nav-rail__tag-remove"
+                    onClick={() => onDeleteCategory(name)}
+                    title={`Remove "${name}" category`}
+                    aria-label={`Remove "${name}" category`}
+                  >
+                    <X size={11} strokeWidth={2.2} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </nav>
-
-      <div className="nav-rail__footer">
-        <div className="shortcut-hint">
-          <kbd>N</kbd>
-          <span>New</span>
-        </div>
-        <div className="shortcut-hint">
-          <kbd>Ctrl K</kbd>
-          <span>Search</span>
-        </div>
-        <div className="shortcut-hint">
-          <kbd>J</kbd>/<kbd>K</kbd>
-          <span>Navigate</span>
-        </div>
-      </div>
     </aside>
   );
 }
