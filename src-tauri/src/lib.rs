@@ -16,7 +16,8 @@ use tauri::{
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(1);
 static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
 static START_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
-static PENDING_SUMMON: Mutex<Option<AgentSummonPayload>> = Mutex::new(None);
+static OVERLAY_READY: AtomicBool = AtomicBool::new(false);
+static PENDING_SUMMONS: Mutex<Vec<AgentSummonPayload>> = Mutex::new(Vec::new());
 
 #[cfg(target_os = "windows")]
 mod single_instance {
@@ -107,7 +108,7 @@ mod single_instance {
                     }
                     let app_handle = app.clone();
                     let _ = app.run_on_main_thread(move || {
-                        crate::show_main_window_internal(&app_handle, false);
+                        crate::show_main_window_internal(&app_handle, true);
                     });
                 }
             });
@@ -134,9 +135,9 @@ fn shutdown_and_exit(app: &AppHandle) {
     if let Some(signal) = app.try_state::<SchedulerSignal>() {
         signal.shutdown();
     }
-    for label in ["agent-overlay", "quick-add", "quick-todo"] {
+    for label in ["agent-overlay", "quick-add", "quick-todo", "main"] {
         if let Some(win) = app.get_webview_window(label) {
-            let _ = win.close();
+            let _ = win.destroy();
         }
     }
     app.exit(0);
@@ -152,6 +153,8 @@ fn get_app_info() -> AppInfo {
 }
 
 fn apply_compact_startup_size(win: &tauri::WebviewWindow) {
+    let _ = win.set_fullscreen(false);
+    let _ = win.unmaximize();
     if let Ok(Some(monitor)) = win
         .current_monitor()
         .or_else(|_| win.primary_monitor())
@@ -178,6 +181,7 @@ fn apply_compact_startup_size(win: &tauri::WebviewWindow) {
 
 fn show_main_window_internal(app: &AppHandle, apply_compact: bool) {
     START_IN_BACKGROUND.store(false, Ordering::SeqCst);
+    let _ = app.emit_to("main", "reset-to-dashboard", ());
     if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.unminimize();
         if apply_compact {
@@ -197,11 +201,15 @@ fn show_main_window(app: AppHandle) {
 }
 
 #[tauri::command]
-fn take_pending_agent_summon(app: tauri::AppHandle) -> Option<AgentSummonPayload> {
+fn take_pending_agent_summon(app: tauri::AppHandle) -> Vec<AgentSummonPayload> {
+    OVERLAY_READY.store(true, Ordering::SeqCst);
     if let Some(overlay) = app.get_webview_window("agent-overlay") {
         let _ = overlay.set_ignore_cursor_events(true);
     }
-    PENDING_SUMMON.lock().ok().and_then(|mut g| g.take())
+    PENDING_SUMMONS
+        .lock()
+        .map(|mut g| std::mem::take(&mut *g))
+        .unwrap_or_default()
 }
 
 fn summon_agent_overlay_inner(app: &AppHandle, scale: f64, message: String) -> Result<u64, String> {
@@ -231,15 +239,19 @@ fn summon_agent_overlay_inner(app: &AppHandle, scale: f64, message: String) -> R
         }
         let _ = overlay.set_ignore_cursor_events(true);
         let _ = overlay.set_always_on_top(true);
-        // Keep hidden until CharacterOverlay preloads & renders frame 0, then show_agent_overlay reveals it.
-        overlay
-            .emit("agent-summon", payload)
-            .map_err(|e| e.to_string())?;
+        if OVERLAY_READY.load(Ordering::SeqCst) {
+            overlay
+                .emit("agent-summon", payload)
+                .map_err(|e| e.to_string())?;
+        } else if let Ok(mut guard) = PENDING_SUMMONS.lock() {
+            guard.push(payload);
+        }
         return Ok(run_id);
     }
 
-    if let Ok(mut guard) = PENDING_SUMMON.lock() {
-        *guard = Some(payload);
+    OVERLAY_READY.store(false, Ordering::SeqCst);
+    if let Ok(mut guard) = PENDING_SUMMONS.lock() {
+        guard.push(payload);
     }
 
     let mut builder = WebviewWindowBuilder::new(
@@ -304,8 +316,8 @@ fn summon_agent_overlay(app: tauri::AppHandle, scale: f64, message: String) -> R
 
 #[tauri::command]
 fn hide_agent_overlay(app: tauri::AppHandle) {
-    if let Ok(mut guard) = PENDING_SUMMON.lock() {
-        *guard = None;
+    if let Ok(mut guard) = PENDING_SUMMONS.lock() {
+        guard.clear();
     }
     if let Some(overlay) = app.get_webview_window("agent-overlay") {
         let _ = overlay.set_ignore_cursor_events(true);
@@ -554,7 +566,8 @@ pub fn run() {
             db::db_create_reminder,
             db::db_log_history,
             db::db_get_history,
-            db::db_clear_history
+            db::db_clear_history,
+            db::db_save_water_config
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

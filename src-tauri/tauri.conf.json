@@ -49,6 +49,7 @@
         "headerImage": "./windows/installer-header.bmp",
         "installerIcon": "./icons/icon.ico",
         "installerHooks": "./windows/installer-hooks.nsh",
+        "template": "./windows/installer.nsi",
         "installMode": "currentUser",
         "displayLanguageSelector": false
       }

@@ -171,6 +171,38 @@ fn compute_next_due_at(due_at: &str, repeat: &str, now: DateTime<Local>) -> Opti
     Some(format_local_due_at(next))
 }
 
+fn parse_hhmm(s: &str, default_h: u32, default_m: u32) -> u32 {
+    let mut parts = s.trim().split(':');
+    let h = parts
+        .next()
+        .and_then(|p| p.parse::<u32>().ok())
+        .filter(|&v| v < 24)
+        .unwrap_or(default_h);
+    let m = parts
+        .next()
+        .and_then(|p| p.parse::<u32>().ok())
+        .filter(|&v| v < 60)
+        .unwrap_or(default_m);
+    h * 60 + m
+}
+
+fn build_water_spoken_message(cfg: &db::WaterConfigRecord, now: DateTime<Local>) -> String {
+    let time_label = format_time_12h(now);
+    if cfg.count >= cfg.goal {
+        format!(
+            "It's {time_label}, hydration goal complete ({} of {} glasses). Keep sipping steadily.",
+            cfg.count, cfg.goal
+        )
+    } else {
+        let remaining = (cfg.goal - cfg.count).max(1);
+        format!(
+            "It's {time_label}, hydration check — drink a glass of water. {} {} left to reach your daily goal.",
+            remaining,
+            if remaining == 1 { "glass" } else { "glasses" }
+        )
+    }
+}
+
 fn compute_sleep_duration(next_due: Option<DateTime<Local>>, now: DateTime<Local>) -> Option<StdDuration> {
     let due = next_due?;
     let delta = due.signed_duration_since(now);
@@ -222,6 +254,18 @@ pub fn spawn_scheduler(app: AppHandle, signal: SchedulerSignal) {
                             r.status = "done".to_string();
                         }
                         changed = true;
+                    } else if elapsed >= Duration::seconds(120) {
+                        if let Some(next_due) = compute_next_due_at(&r.due_at, &r.repeat, now) {
+                            r.due_at = next_due.clone();
+                            r.status = "scheduled".to_string();
+                            if let Some(next_dt) = parse_local_due_at(&next_due) {
+                                earliest_future = Some(match earliest_future {
+                                    Some(prev) if prev <= next_dt => prev,
+                                    _ => next_dt,
+                                });
+                            }
+                            changed = true;
+                        }
                     } else if due > now {
                         earliest_future = Some(match earliest_future {
                             Some(prev) if prev <= due => prev,
@@ -235,7 +279,67 @@ pub fn spawn_scheduler(app: AppHandle, signal: SchedulerSignal) {
                     let _ = app.emit("reminders-updated", ());
                 }
 
-                if let Some(msg) = triggered_messages.into_iter().next() {
+                // Check background water reminder schedule
+                if let Some(mut water_cfg) = db::load_water_config_internal(&app) {
+                    if water_cfg.enabled {
+                        let now_mins = now.hour() * 60 + now.minute();
+                        let start_mins = parse_hhmm(&water_cfg.start_time, 8, 0);
+                        let end_mins = parse_hhmm(&water_cfg.end_time, 22, 0);
+                        let interval_ms = water_cfg.interval_minutes.max(5) * 60 * 1000;
+                        let now_ms = now.timestamp_millis();
+
+                        if now_mins >= start_mins && now_mins <= end_mins {
+                            let elapsed_ms = now_ms - water_cfg.last_triggered_at;
+                            if water_cfg.last_triggered_at <= 0 || elapsed_ms >= interval_ms {
+                                let spoken = build_water_spoken_message(&water_cfg, now);
+                                triggered_messages.push(spoken.clone());
+                                water_cfg.last_triggered_at = now_ms;
+                                let _ = db::save_water_config_internal(&app, &water_cfg);
+                                let _ = db::insert_history_internal(
+                                    &app,
+                                    "water-reminder",
+                                    "Water Reminder",
+                                    &spoken,
+                                    "triggered",
+                                );
+                                let _ = app.emit("water-triggered", now_ms);
+                                let next_water = now + Duration::milliseconds(interval_ms);
+                                earliest_future = Some(match earliest_future {
+                                    Some(prev) if prev <= next_water => prev,
+                                    _ => next_water,
+                                });
+                            } else {
+                                let remaining_ms = interval_ms - elapsed_ms;
+                                let next_water = now + Duration::milliseconds(remaining_ms);
+                                earliest_future = Some(match earliest_future {
+                                    Some(prev) if prev <= next_water => prev,
+                                    _ => next_water,
+                                });
+                            }
+                        } else {
+                            // Wake up at next start_time
+                            let start_h = start_mins / 60;
+                            let start_m = start_mins % 60;
+                            if let Some(today_start) = now
+                                .date_naive()
+                                .and_hms_opt(start_h, start_m, 0)
+                                .and_then(|ndt| Local.from_local_datetime(&ndt).earliest())
+                            {
+                                let next_start = if now_mins < start_mins {
+                                    today_start
+                                } else {
+                                    today_start + Duration::days(1)
+                                };
+                                earliest_future = Some(match earliest_future {
+                                    Some(prev) if prev <= next_start => prev,
+                                    _ => next_start,
+                                });
+                            }
+                        }
+                    }
+                }
+
+                for msg in triggered_messages {
                     crate::summon_agent_overlay_from_scheduler(&app, 1.25, msg);
                 }
 

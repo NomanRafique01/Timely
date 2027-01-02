@@ -45,7 +45,7 @@ const DECEL_DIST_PX = 58;
 const ACCEL_DIST_PX = 62;
 const DECEL_DURATION = 0.5;
 const ACCEL_DURATION = 0.56;
-const MIN_FRAME_INTERVAL_MS = 32; // ~30 FPS cap during motion
+const MIN_FRAME_INTERVAL_MS = 40; // ~25 FPS cap for low CPU usage during motion
 
 let preloadPromise = null;
 

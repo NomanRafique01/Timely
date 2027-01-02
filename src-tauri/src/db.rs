@@ -43,6 +43,18 @@ fn default_tag() -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WaterConfigRecord {
+    pub enabled: bool,
+    pub interval_minutes: i64,
+    pub start_time: String,
+    pub end_time: String,
+    pub count: i64,
+    pub goal: i64,
+    pub last_triggered_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryRecord {
     pub id: i64,
     pub reminder_id: String,
@@ -116,6 +128,16 @@ fn open_connection(app: &tauri::AppHandle) -> Result<Connection, String> {
         );
         CREATE INDEX IF NOT EXISTS idx_history_created_at
             ON notification_history (created_at DESC, id DESC);
+        CREATE TABLE IF NOT EXISTS water_config (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            enabled INTEGER NOT NULL DEFAULT 0,
+            interval_minutes INTEGER NOT NULL DEFAULT 60,
+            start_time TEXT NOT NULL DEFAULT '08:00',
+            end_time TEXT NOT NULL DEFAULT '22:00',
+            count INTEGER NOT NULL DEFAULT 0,
+            goal INTEGER NOT NULL DEFAULT 8,
+            last_triggered_at INTEGER NOT NULL DEFAULT 0
+        );
         ",
     )
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
@@ -316,5 +338,70 @@ pub fn db_clear_history(app: tauri::AppHandle) -> Result<(), String> {
     let conn = open_connection(&app)?;
     conn.execute("DELETE FROM notification_history", [])
         .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn load_water_config_internal(app: &tauri::AppHandle) -> Option<WaterConfigRecord> {
+    let conn = open_connection(app).ok()?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT enabled, interval_minutes, start_time, end_time, count, goal, last_triggered_at
+             FROM water_config
+             WHERE id = 1",
+        )
+        .ok()?;
+    stmt.query_row([], |row| {
+        Ok(WaterConfigRecord {
+            enabled: row.get::<_, i64>(0)? != 0,
+            interval_minutes: row.get(1)?,
+            start_time: row.get(2)?,
+            end_time: row.get(3)?,
+            count: row.get(4)?,
+            goal: row.get(5)?,
+            last_triggered_at: row.get(6)?,
+        })
+    })
+    .ok()
+}
+
+pub fn save_water_config_internal(
+    app: &tauri::AppHandle,
+    cfg: &WaterConfigRecord,
+) -> Result<(), String> {
+    let conn = open_connection(app)?;
+    conn.execute(
+        "INSERT INTO water_config (id, enabled, interval_minutes, start_time, end_time, count, goal, last_triggered_at)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(id) DO UPDATE SET
+            enabled = excluded.enabled,
+            interval_minutes = excluded.interval_minutes,
+            start_time = excluded.start_time,
+            end_time = excluded.end_time,
+            count = excluded.count,
+            goal = excluded.goal,
+            last_triggered_at = excluded.last_triggered_at",
+        params![
+            if cfg.enabled { 1 } else { 0 },
+            cfg.interval_minutes,
+            cfg.start_time,
+            cfg.end_time,
+            cfg.count,
+            cfg.goal,
+            cfg.last_triggered_at,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn db_save_water_config(
+    app: tauri::AppHandle,
+    config: WaterConfigRecord,
+) -> Result<(), String> {
+    save_water_config_internal(&app, &config)?;
+    if let Some(signal) = app.try_state::<crate::scheduler::SchedulerSignal>() {
+        signal.notify();
+    }
     Ok(())
 }

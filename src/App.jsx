@@ -72,6 +72,8 @@ function AgentOverlayWindow() {
     scale: 1.25,
     message: "",
   });
+  const queueRef = useRef([]);
+  const playingRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.classList.add("is-agent-overlay");
@@ -79,6 +81,11 @@ function AgentOverlayWindow() {
 
     const trigger = (payload) => {
       if (!payload) return;
+      if (playingRef.current) {
+        queueRef.current.push(payload);
+        return;
+      }
+      playingRef.current = true;
       setState({
         playing: true,
         runId: payload.runId || Date.now(),
@@ -88,7 +95,13 @@ function AgentOverlayWindow() {
     };
 
     invoke("take_pending_agent_summon")
-      .then(trigger)
+      .then((items) => {
+        if (Array.isArray(items)) {
+          items.forEach(trigger);
+        } else if (items) {
+          trigger(items);
+        }
+      })
       .catch(() => {});
 
     listen("agent-summon", (event) => {
@@ -103,17 +116,26 @@ function AgentOverlayWindow() {
     };
   }, []);
 
-  const handleComplete = () => {
+  const advanceOrHide = () => {
+    const next = queueRef.current.shift();
+    if (next) {
+      playingRef.current = true;
+      setState({
+        playing: true,
+        runId: next.runId || Date.now(),
+        scale: next.scale || 1.25,
+        message: next.message || "",
+      });
+      return;
+    }
+    playingRef.current = false;
     setState((prev) => ({ ...prev, playing: false }));
     invoke("hide_agent_overlay").catch(() => {});
   };
 
   useEffect(() => {
     if (!state.playing) return;
-    const guardId = window.setTimeout(() => {
-      setState((prev) => ({ ...prev, playing: false }));
-      invoke("hide_agent_overlay").catch(() => {});
-    }, 25000);
+    const guardId = window.setTimeout(advanceOrHide, 25000);
     return () => window.clearTimeout(guardId);
   }, [state.playing, state.runId]);
 
@@ -128,7 +150,7 @@ function AgentOverlayWindow() {
         runId={state.runId}
         characterScale={state.scale}
         message={state.message}
-        onComplete={handleComplete}
+        onComplete={advanceOrHide}
       />
     </Suspense>
   );
@@ -234,6 +256,30 @@ function MainApp() {
         unlistenTodos = fn;
       })
       .catch(() => {});
+
+    let unlistenReset = null;
+    listen("reset-to-dashboard", () => {
+      setActiveView("dashboard");
+      setActiveTag(null);
+      setDraftReminder(null);
+      setSearchQuery("");
+      setPriorityFilter("all");
+    })
+      .then((fn) => {
+        unlistenReset = fn;
+      })
+      .catch(() => {});
+
+    let unlistenWater = null;
+    listen("water-triggered", (event) => {
+      const ts = typeof event.payload === "number" ? event.payload : Date.now();
+      setWaterState((prev) => ({ ...prev, lastTriggeredAt: ts }));
+    })
+      .then((fn) => {
+        unlistenWater = fn;
+      })
+      .catch(() => {});
+
     invoke("get_app_info")
       .then((info) => {
         if (info?.name) setAppInfo(info);
@@ -245,6 +291,8 @@ function MainApp() {
       document.removeEventListener("visibilitychange", syncVisibilityClass);
       window.removeEventListener("focus", clearHiddenOnFocus);
       if (unlistenTodos) unlistenTodos();
+      if (unlistenReset) unlistenReset();
+      if (unlistenWater) unlistenWater();
     };
   }, []);
 
@@ -337,6 +385,17 @@ function MainApp() {
     } catch {
       // Ignore storage quota errors
     }
+    invoke("db_save_water_config", {
+      config: {
+        enabled: !!waterState.enabled,
+        intervalMinutes: waterState.intervalMinutes || 60,
+        startTime: waterState.startTime || "08:00",
+        endTime: waterState.endTime || "22:00",
+        count: waterState.count || 0,
+        goal: waterState.goal || 8,
+        lastTriggeredAt: waterState.lastTriggeredAt || 0,
+      },
+    }).catch(() => {});
   }, [waterState]);
 
   const updateWaterState = (patch) => {
@@ -345,6 +404,10 @@ function MainApp() {
 
   useEffect(() => {
     if (!waterState.enabled) return;
+    // Inside Tauri, the Rust Condvar scheduler handles water alerts even when hidden to tray.
+    if (typeof window !== "undefined" && window.__TAURI_INTERNALS__) {
+      return undefined;
+    }
     const checkWaterReminder = () => {
       const now = new Date();
       const [startH, startM] = (waterState.startTime || "08:00").split(":").map(Number);

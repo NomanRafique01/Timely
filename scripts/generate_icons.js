@@ -5,7 +5,7 @@ import { Jimp } from "jimp";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, "..");
-const SOURCE = path.join(ROOT, "latest icon.png");
+const SOURCE = path.join(ROOT, "new.png");
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
 
 function normalizeAndTrim(img, fillRatio = 1.0) {
@@ -140,7 +140,7 @@ async function main() {
   await writePng(master, 128, path.join(ROOT, "src-tauri", "icons", "128x128.png"));
   await writePng(master, 256, path.join(ROOT, "src-tauri", "icons", "128x128@2x.png"));
   await generateIco(master, path.join(ROOT, "src-tauri", "icons", "icon.ico"));
-  console.log("Generated all Timely icons from latest icon.png (1024x1024 full-bleed)");
+  console.log("Generated all Timely icons from new.png (1024x1024 full-bleed)");
 }
 
 main().catch((err) => {

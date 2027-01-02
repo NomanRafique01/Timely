@@ -100,6 +100,14 @@
   white-space: nowrap;
 }
 
+/* ---- Low-CPU Pause When Hidden / Minimized to Tray ---- */
+html.is-window-hidden *,
+html.is-window-hidden *::before,
+html.is-window-hidden *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+
 /* ---- Transparent Character Overlay Stage ---- */
 .character-overlay {
   position: fixed;
